@@ -1,0 +1,105 @@
+# Bitty, with Docker Compose. install.sh writes .env and data/ beside this file
+# and starts it; docs/install.md says what each part is for.
+#
+#   docker compose up -d                       Bitty's server and its database
+#   docker compose --profile worker up -d      ...and the worker, on this machine's NVIDIA GPU
+#   docker compose --profile caddy up -d       ...and Caddy, for HTTPS on your own domain
+#   docker compose --profile tunnel up -d      ...or a Cloudflare Tunnel, with no ports opened
+#
+# Profiles combine: COMPOSE_PROFILES=worker,caddy in .env does it for every command.
+# The images are this checkout's release (the release workflow checks that
+# BITTY_VERSION's default here is its tag); compose.build.yml builds them from
+# the checkout instead.
+
+name: bitty
+
+services:
+  database:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bitty
+      POSTGRES_USER: bitty
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+    secrets: [database_password]
+    volumes:
+      - ./data/database:/var/lib/postgresql/data
+    # only for Bitty's server, which runs on the host's network
+    ports:
+      - "127.0.0.1:${BITTY_DATABASE_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bitty", "-d", "bitty"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  server:
+    image: ghcr.io/avilabss/bitty-server:${BITTY_VERSION:-1.0.0}
+    restart: unless-stopped
+    # the host's network: Wake-on-LAN reaches the home network, and so do
+    # Hermes, OpenChamber and Home Assistant on their usual addresses
+    network_mode: host
+    env_file: .env
+    environment:
+      # 127.0.0.1 behind Caddy or a tunnel on this machine (install.sh sets it)
+      BITTY_HOST: ${BITTY_HOST:-0.0.0.0}
+      BITTY_DATABASE_URL_FILE: /data/secrets/database_url
+      BITTY_CONSOLE_PASSWORD_FILE: /data/secrets/console_password
+    volumes:
+      - ./data/server:/data
+      # SSH to OpenChamber's computer: the key and known_hosts install.sh made
+      - ./data/server/ssh:/root/.ssh:ro
+    depends_on:
+      database:
+        condition: service_healthy
+
+  worker:
+    profiles: [worker]
+    image: ghcr.io/avilabss/bitty-worker:${BITTY_VERSION:-1.0.0}
+    restart: unless-stopped
+    environment:
+      BITTY_WORKER_TOKEN_FILE: /data/token
+      BITTY_WORKER_VOCABULARY: ${BITTY_WORKER_VOCABULARY:-}
+      BITTY_WORKER_ASR_URL: ${BITTY_WORKER_ASR_URL:-}
+      BITTY_WORKER_ASR_MODEL: ${BITTY_WORKER_ASR_MODEL:-}
+      BITTY_WORKER_ASR_KEY_FILE: ${BITTY_WORKER_ASR_KEY_FILE:-}
+    volumes:
+      # its token, and the models' cache (several GB, downloaded on first use)
+      - ./data/worker:/data
+    # only for Bitty's server on this machine: what travels here is speech
+    ports:
+      - "127.0.0.1:${BITTY_WORKER_PORT:-8660}:8660"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  caddy:
+    profiles: [caddy]
+    image: caddy:2
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      BITTY_DOMAIN: ${BITTY_DOMAIN:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
+
+  tunnel:
+    profiles: [tunnel]
+    # a release a year old is no longer supported by Cloudflare: Bitty's releases move it
+    image: cloudflare/cloudflared:2026.12.1
+    restart: unless-stopped
+    network_mode: host
+    command: tunnel --no-autoupdate run
+    # TUNNEL_TOKEN, which install.sh keeps out of .env
+    env_file:
+      - path: ./data/tunnel/token.env
+        required: false
+
+secrets:
+  database_password:
+    file: ./data/server/secrets/database_password

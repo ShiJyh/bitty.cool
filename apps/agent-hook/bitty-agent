@@ -1,0 +1,590 @@
+#!/usr/bin/env python3
+"""bitty-agent: Claude Code and Codex, answered from the watch.
+
+A hook for Claude Code and Codex. When one waits on the user (a tool to
+allow, Claude Code's AskUserQuestion, or a turn that ended) while they're
+away from this computer, it posts what waits to their Bitty server, which
+shows it on the watch, and waits for their answer there. While they're at
+the computer it does nothing, and the terminal asks as it always does.
+
+How each harness waits, as found with Claude Code 2.1 and Codex 0.178:
+Claude Code shows its own prompt while this hook runs, takes whichever
+answer comes first, and leaves the hook running when the user answers in
+the terminal (so the hook watches the session's transcript to know). Codex
+shows its prompt only once the hook returns without a decision (so the hook
+looks again every poll whether the user came back).
+
+    bitty-agent setup                  Bitty's address and this computer's token
+    bitty-agent check                  whether Bitty takes the token, and if you're away
+    bitty-agent hook claude-code|codex the hook itself: the event on stdin
+    bitty-agent codex-hooks            Codex's hooks.json for this script
+
+Python 3.9 or newer, the standard library alone, so it runs wherever
+Claude Code or Codex does without installing anything. Its settings are
+~/.config/bitty/agent.json (0600): never pass the token on a command line.
+Nothing is logged; a failure says why on stderr and leaves the decision to
+the terminal.
+"""
+
+import getpass
+import ipaddress
+import json
+import os
+import platform
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+# how often the hook looks whether the terminal answered or the user came
+# back (Codex's prompt waits for the hook); also under the idle limits of
+# common reverse proxies
+POLL_SECONDS = 10
+# how long the hook waits for the watch before the terminal asks; the hook's
+# own timeout in the harness's config is longer (HARNESS_TIMEOUT)
+WAIT_SECONDS = 3300
+HARNESS_TIMEOUT = 3600
+# away: the screen locked, or nobody touched this computer (or, with no
+# desktop, its terminal) for this long
+IDLE_SECONDS = 120
+# a tool's input as sent: each string, list and the whole, cut to these.
+# All are ours, not the harness's (which passes a tool's input whole): they
+# keep what leaves this computer small, since the watch shows a few hundred
+# characters of it (the server's agents.MAX_TEXT) beside the command.
+# MAX_STRING must stay above the server's agents.MAX_COMMAND (1,500): a
+# command cut here is then still too long to approve there, so a cut one is
+# never allowed from the watch
+MAX_STRING = 2000
+# Claude Code's AskUserQuestion has at most 4 questions of 4 options: these
+# pass whole
+MAX_ITEMS = 50
+# well under the server's 1 MiB body limit (app.MAX_BODY), whatever the nesting
+MAX_INPUT = 32_000
+# a turn's last words: the watch shows the server's agents.MAX_TEXT (600) of them
+MAX_MESSAGE = 2000
+# nesting kept in a tool's input before it's summarized as "…": ours, just
+# deep enough for AskUserQuestion's questions (a list of questions, each
+# with a list of options, each with its label: four levels)
+MAX_DEPTH = 4
+# parents looked through for the harness's terminal: the hook's parent is
+# the harness, or a shell or two it started; ours, with room
+MAX_PARENTS = 8
+# the end of Claude Code's transcript read for its last words: its last
+# turn, with room (a transcript grows to many MB; one line can be long)
+TRANSCRIPT_TAIL = 256_000
+# what's read of a transcript written since the hook began, at a poll: the
+# waiting call's result is the first thing written after it, so this holds
+# it with room for a large one; ours
+TRANSCRIPT_NEWS = 2_000_000
+REQUEST_SECONDS = 15
+HARNESSES = ("claude-code", "codex")
+
+
+class Problem(Exception):
+    """Something the user should hear of on stderr."""
+
+
+# --- settings -------------------------------------------------------------------
+
+
+def config_path() -> Path:
+    given = os.environ.get("BITTY_AGENT_CONFIG")
+    if given:
+        return Path(given).expanduser()
+    base = os.environ.get("XDG_CONFIG_HOME") or "~/.config"
+    return Path(base).expanduser() / "bitty" / "agent.json"
+
+
+def read_config() -> dict:
+    path = config_path()
+    try:
+        mode = path.stat().st_mode
+    except FileNotFoundError:
+        raise Problem(f"not set up: run `bitty-agent setup` ({path} is missing)") from None
+    if os.name == "posix" and mode & 0o077:
+        raise Problem(f"{path} is readable by others: chmod 600 it (it holds a token)")
+    config = json.loads(path.read_text())
+    check_url(config.get("url", ""))
+    if not isinstance(config.get("token"), str) or len(config["token"]) < 32:
+        raise Problem(f"{path} has no token: run `bitty-agent setup`")
+    return config
+
+
+def check_url(url: str) -> str:
+    """Bitty's address: HTTPS, or plain HTTP only to this computer itself
+    (the token must never cross a network in the clear)."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme == "https" and parts.hostname:
+        return url.rstrip("/")
+    if parts.scheme == "http" and parts.hostname:
+        host = parts.hostname
+        try:
+            local = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            local = host == "localhost"
+        if local:
+            return url.rstrip("/")
+        raise Problem("Bitty's address must be https:// (http:// only to 127.0.0.1)")
+    raise Problem("Bitty's address is its https:// address, as the console shows it")
+
+
+def write_config(config: dict) -> Path:
+    """Written 0600 from the start: it holds the token."""
+    path = config_path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    partial = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    partial.unlink(missing_ok=True)
+    fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as out:
+        json.dump(config, out, indent=2)
+        out.write("\n")
+    partial.replace(path)
+    return path
+
+
+# --- Bitty's server ---------------------------------------------------------------
+
+
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """Bitty's routes never redirect: one that does is refused, so the token
+    never goes, and no answer is taken, from anywhere else (urllib would
+    follow it with the token, even from https:// to http://)."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirects)
+
+
+def call(config: dict, method: str, path: str, body=None, seconds: float = REQUEST_SECONDS):
+    """(status, parsed JSON or None)."""
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(
+        config["url"].rstrip("/") + path,
+        data=data,
+        method=method,
+        headers={
+            "Authorization": "Bearer " + config["token"],
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "bitty-agent",
+        },
+    )
+    try:
+        with _opener.open(request, timeout=seconds) as response:
+            text = response.read().decode()
+            return response.status, (json.loads(text) if text.strip() else None)
+    except urllib.error.HTTPError as e:
+        if 300 <= e.code < 400:
+            # never followed: the terminal asks instead
+            raise Problem(f"Bitty's address answered with a redirect ({e.code}), refused: is it Bitty's own?") from None
+        reason = e.read().decode(errors="replace")[:200]
+        if e.code == 401:
+            raise Problem("Bitty doesn't know this computer's token: connect it again on the console") from None
+        return e.code, {"error": reason}
+
+
+# --- whether the user is away -------------------------------------------------------
+
+
+def away(config: dict) -> bool:
+    """Whether the user is away from this computer: `away` in the settings
+    is "auto" (the default), "always" or "never"."""
+    mode = config.get("away", "auto")
+    if mode == "always":
+        return True
+    if mode == "never":
+        return False
+    idle = float(config.get("idle_seconds", IDLE_SECONDS))
+    system = platform.system()
+    try:
+        if system == "Darwin":
+            return _mac_idle() >= idle
+        if system == "Linux":
+            desktop = _linux_desktop(idle)
+            if desktop is not None:
+                return desktop
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    # no desktop to ask (a server over SSH): the terminal's last keystroke
+    seconds = _terminal_idle()
+    return seconds is not None and seconds >= idle
+
+
+def _mac_idle() -> float:
+    """Seconds since the last keystroke or mouse move (HIDIdleTime, in ns)."""
+    out = subprocess.run(
+        ["ioreg", "-c", "IOHIDSystem", "-d", "4"], capture_output=True, text=True, timeout=5
+    ).stdout
+    found = re.search(r'"HIDIdleTime" = (\d+)', out)
+    if not found:
+        raise ValueError("no HIDIdleTime")
+    return int(found.group(1)) / 1e9
+
+
+def _linux_desktop(idle: float):
+    """True when the user's graphical session is locked or idle for `idle`
+    seconds, False when it's in use, None when they have none (logind's
+    LockedHint and IdleHint, which the desktop sets)."""
+    if not shutil.which("loginctl"):
+        return None
+    listed = subprocess.run(
+        ["loginctl", "list-sessions", "--no-legend"], capture_output=True, text=True, timeout=5
+    ).stdout
+    me = str(os.getuid())
+    seen = False
+    for line in listed.splitlines():
+        fields = line.split()
+        if len(fields) < 2 or fields[1] != me:
+            continue
+        shown = subprocess.run(
+            ["loginctl", "show-session", fields[0], "-p", "Type", "-p", "Active",
+             "-p", "LockedHint", "-p", "IdleHint", "-p", "IdleSinceHint"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout
+        props = dict(p.split("=", 1) for p in shown.splitlines() if "=" in p)
+        if props.get("Type") not in ("x11", "wayland", "mir") or props.get("Active") != "yes":
+            continue
+        seen = True
+        if props.get("LockedHint") == "yes":
+            return True
+        if props.get("IdleHint") == "yes":
+            since = int(props.get("IdleSinceHint") or 0) / 1e6
+            if not since or time.time() - since >= idle:
+                return True
+        return False
+    return None if not seen else True
+
+
+def _terminal_idle():
+    """Seconds since the terminal the harness runs in was last typed in (its
+    device's access time, as `w` reads it), or None without one."""
+    pid = os.getppid()
+    for _ in range(MAX_PARENTS):
+        try:
+            for fd in (0, 1, 2):
+                target = os.readlink(f"/proc/{pid}/fd/{fd}")
+                if target.startswith(("/dev/pts/", "/dev/tty")):
+                    return time.time() - os.stat(target).st_atime
+            stat = Path(f"/proc/{pid}/stat").read_text()
+            pid = int(stat.rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+        if pid <= 1:
+            break
+    for stream in (sys.stderr, sys.stdout):
+        try:
+            if stream.isatty():
+                return time.time() - os.fstat(stream.fileno()).st_atime
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+# --- what the harness asked ----------------------------------------------------------
+
+
+def clip(value, depth: int = 0):
+    """A tool's input cut to size: long strings and lists shortened, deep
+    nesting summarized."""
+    if isinstance(value, str):
+        return value if len(value) <= MAX_STRING else value[: MAX_STRING - 1] + "…"
+    if depth > MAX_DEPTH:
+        return "…"
+    if isinstance(value, list):
+        return [clip(v, depth + 1) for v in value[:MAX_ITEMS]] + (["…"] if len(value) > MAX_ITEMS else [])
+    if isinstance(value, dict):
+        return {str(k)[:100]: clip(v, depth + 1) for k, v in list(value.items())[:MAX_ITEMS]}
+    return value
+
+
+# where a tool's input holds the command it runs (Claude Code's Bash, Codex's
+# shell); the server shows the same ones
+COMMAND_FIELDS = ("command", "cmd")
+
+
+def clipped_input(given) -> object:
+    small = clip(given)
+    if len(json.dumps(small)) > MAX_INPUT:
+        # what's always kept: the command or path, which the watch shows
+        kept = COMMAND_FIELDS + ("file_path", "path", "url")
+        small = {k: small[k] for k in kept if isinstance(small, dict) and k in small}
+    return small
+
+
+def command_cut(given) -> bool:
+    """Whether what's sent of a tool's input lost part of its command (a
+    long string or argument list cut, or the field dropped): then the user
+    never saw all that would run, and the watch may only deny it."""
+    if not isinstance(given, dict):
+        return False
+    sent = clipped_input(given)
+    return any(k in given and (not isinstance(sent, dict) or sent.get(k) != given[k]) for k in COMMAND_FIELDS)
+
+
+def last_words(event: dict) -> str:
+    """The turn's last words: the event's own (Codex and newer Claude Code),
+    else the newest assistant text in Claude Code's transcript."""
+    said = event.get("last_assistant_message")
+    if isinstance(said, str) and said.strip():
+        return said[:MAX_MESSAGE]
+    transcript = event.get("transcript_path")
+    if not isinstance(transcript, str):
+        return ""
+    try:
+        with open(transcript, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - TRANSCRIPT_TAIL))
+            lines = f.read().decode(errors="replace").splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        message = entry.get("message") if isinstance(entry, dict) else None
+        if entry.get("type") != "assistant" or not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        texts = [c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text"] if isinstance(content, list) else []
+        text = "\n".join(t for t in texts if t.strip())
+        if text.strip():
+            return text[:MAX_MESSAGE]
+    return ""
+
+
+def what_waits(harness: str, event: dict):
+    """What to post for this event, or None when it's nothing for the watch."""
+    name = event.get("hook_event_name")
+    tool = event.get("tool_name")
+    session = {"id": str(event.get("session_id") or ""), "cwd": str(event.get("cwd") or "")}
+    base = {"harness": harness, "computer": socket.gethostname(), "session": session}
+    if name != "PermissionRequest" and name != "Stop":
+        return None
+    if name == "PermissionRequest" and tool == "AskUserQuestion":
+        # Claude Code's questions ask its permission too, beside the dialog:
+        # answered here, with the answers, the dialog closes
+        questions = (event.get("tool_input") or {}).get("questions")
+        if harness != "claude-code" or not isinstance(questions, list) or not questions:
+            return None
+        return base | {"kind": "question", "tool": tool, "questions": clip(questions)}
+    if name == "PermissionRequest":
+        given = event.get("tool_input")
+        posting = base | {"kind": "permission", "tool": str(tool or "a tool"), "input": clipped_input(given)}
+        # the server offers no allow then
+        return posting | ({"clipped": True} if command_cut(given) else {})
+    if name == "Stop":
+        if event.get("stop_hook_active"):
+            return None
+        return base | {"kind": "finished", "message": last_words(event)}
+    return None
+
+
+def output(harness: str, event: dict, answer: dict):
+    """What the harness reads on stdout for the user's answer; None: no
+    decision, and the terminal asks."""
+    action = answer.get("action")
+    name = event.get("hook_event_name")
+    if name != "PermissionRequest":
+        return None
+    if action == "once" and command_cut(event.get("tool_input")):
+        # never allowed from the watch: the user saw only part of the command
+        return None
+    if action in ("once", "reject"):
+        # this one call: never updatedPermissions (a rule) or a session's mode
+        decision = {"behavior": "allow"} if action == "once" else {
+            "behavior": "deny", "message": "The user denied this from their watch."}
+        return {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}
+    if action == "send" and harness == "claude-code" and event.get("tool_name") == "AskUserQuestion":
+        given = event.get("tool_input") or {}
+        questions = given.get("questions") or []
+        values = answer.get("values") or {}
+        answers = {}
+        for n, question in enumerate(questions):
+            value = values.get(f"q{n}")
+            if value is None:
+                continue
+            # as Claude Code's own dialog puts several: "A, B"
+            answers[question.get("question", "")] = ", ".join(value) if isinstance(value, list) else str(value)
+        decision = {"behavior": "allow", "updatedInput": given | {"answers": answers}}
+        return {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}
+    return None
+
+
+def transcript_size(event: dict) -> int:
+    try:
+        return os.path.getsize(event.get("transcript_path") or "")
+    except (OSError, TypeError):
+        return -1
+
+
+def answered_in_terminal(event: dict, since: int) -> bool:
+    """Whether the session went on past the call that waits: Claude Code
+    keeps its own prompt up beside the hook and writes the call's result to
+    its transcript once the user answers there."""
+    if since < 0:
+        return False
+    try:
+        with open(event["transcript_path"], "rb") as f:
+            f.seek(since)
+            written = f.read(TRANSCRIPT_NEWS).decode(errors="replace")
+    except (OSError, KeyError, TypeError):
+        return False
+    for line in written.splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        content = (entry.get("message") or {}).get("content") if isinstance(entry, dict) else None
+        if isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "tool_result" for c in content):
+            return True
+    return False
+
+
+# --- the hook ------------------------------------------------------------------------
+
+
+def hook(harness: str) -> int:
+    event = json.load(sys.stdin)
+    try:
+        config = read_config()
+    except Problem as e:
+        print(f"bitty-agent: {e}", file=sys.stderr)
+        return 0
+    # the session as it stood when it asked: what's written after is news
+    since = transcript_size(event)
+    parent = os.getppid()
+    posting = what_waits(harness, event)
+    if posting is None or not away(config):
+        return 0
+    status, given = call(config, "POST", "/v1/agent/ask", posting)
+    if status != 201:
+        print(f"bitty-agent: Bitty didn't take it ({status}): {(given or {}).get('error', '')}", file=sys.stderr)
+        return 0
+    if posting["kind"] in ("finished", "failed"):
+        return 0  # told; nothing to wait for
+    ref = urllib.parse.quote(given["ref"], safe="")
+    done = False
+
+    def withdraw(*_):
+        raise SystemExit(0)
+
+    # the harness ends the hook when the user answers in the terminal, or at
+    # its timeout: the watch's card goes with it
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        try:
+            signal.signal(sig, withdraw)
+        except (ValueError, OSError, AttributeError):
+            pass
+    deadline = time.monotonic() + float(config.get("wait_seconds", WAIT_SECONDS))
+    try:
+        while time.monotonic() < deadline:
+            if os.getppid() != parent or answered_in_terminal(event, since):
+                return 0  # answered in the terminal, or the harness is gone
+            wait = int(min(POLL_SECONDS, max(1, deadline - time.monotonic())))
+            try:
+                status, given = call(config, "GET", f"/v1/agent/ask/{ref}?wait={wait}", seconds=wait + 15)
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+                print(f"bitty-agent: Bitty can't be reached ({e}); trying again", file=sys.stderr)
+                time.sleep(3)
+                continue
+            if status == 200:
+                done = True
+                decided = output(harness, event, given or {})
+                if decided is not None:
+                    print(json.dumps(decided))
+                return 0
+            if status == 410:
+                done = True
+                return 0
+            if status != 204:
+                print(f"bitty-agent: Bitty answered {status}", file=sys.stderr)
+                time.sleep(3)
+            elif not away(config):
+                return 0  # they're back: the terminal asks
+        return 0
+    finally:
+        if not done:
+            try:
+                call(config, "DELETE", f"/v1/agent/ask/{ref}", seconds=3)
+            except (Problem, OSError):
+                pass
+
+
+# --- setting up ---------------------------------------------------------------------
+
+
+def setup(args: list) -> int:
+    url = args[0] if args else input("Bitty's address (https://…): ").strip()
+    url = check_url(url)
+    if sys.stdin.isatty():
+        token = getpass.getpass("This computer's token, from the console (not shown): ").strip()
+    else:
+        token = sys.stdin.readline().strip()
+    if len(token) < 32:
+        raise Problem("that isn't a token: copy it from the console's Computers")
+    try:
+        config = json.loads(config_path().read_text())
+    except (OSError, ValueError):
+        config = {}
+    config |= {"url": url, "token": token}
+    path = write_config(config)
+    print(f"kept in {path} (readable by you alone)")
+    return check()
+
+
+def check() -> int:
+    config = read_config()
+    status, _ = call(config, "GET", "/v1/agent/ask/check?wait=0")
+    if status != 410:
+        raise Problem(f"Bitty answered {status}: is {config['url']} Bitty's address?")
+    print(f"Bitty at {config['url']} takes this computer's token.")
+    print("Away now: " + ("yes, the watch will ask" if away(config) else "no, the terminal will ask"))
+    return 0
+
+
+def codex_hooks() -> int:
+    """Codex's hooks.json for this script, where it is now."""
+    me = json.dumps(str(Path(__file__).resolve()))[1:-1]
+
+    def run(timeout: int) -> list:
+        return [{"hooks": [{"type": "command", "command": f'"{me}" hook codex', "timeout": timeout}]}]
+
+    permission = [{"matcher": "*"} | run(HARNESS_TIMEOUT)[0]]
+    print(json.dumps({"hooks": {"PermissionRequest": permission, "Stop": run(30)}}, indent=2))
+    return 0
+
+
+def main(argv: list) -> int:
+    command = argv[1] if len(argv) > 1 else ""
+    try:
+        if command == "hook" and len(argv) > 2 and argv[2] in HARNESSES:
+            return hook(argv[2])
+        if command == "setup":
+            return setup(argv[2:])
+        if command == "check":
+            return check()
+        if command == "codex-hooks":
+            return codex_hooks()
+    except Problem as e:
+        print(f"bitty-agent: {e}", file=sys.stderr)
+        # a hook never blocks the harness: the terminal asks instead
+        return 0 if command == "hook" else 1
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        print(f"bitty-agent: {e}", file=sys.stderr)
+        return 0 if command == "hook" else 1
+    print(__doc__.split("\n\n")[2], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

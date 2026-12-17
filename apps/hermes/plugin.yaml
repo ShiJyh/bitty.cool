@@ -1,0 +1,26 @@
+name: bitty
+label: Bitty
+kind: standalone
+version: 1.0.0
+author: avilabss
+description: >
+  Hermes's side of Bitty (bitty.cool): message the user's watch, propose instant voice
+  commands, name the voices the watch heard, read the days it heard and keep notes on them,
+  and work with OpenChamber through Bitty's server. Runs the instant commands the user
+  approved, and adds a Bitty tab to Hermes's dashboard showing Bitty's console. Approving and secrets stay the user's: the server refuses them to this plugin.
+requires_env:
+  - BITTY_SERVER_URL
+provides_tools:
+  - bitty_watch_message
+  - bitty_propose_command
+  - bitty_name_voice
+  - bitty_days
+  - bitty_day
+  - bitty_day_note
+  - openchamber_projects
+  - openchamber_sessions
+  - openchamber_read
+  - openchamber_send
+  - openchamber_start
+  - openchamber_waiting
+  - openchamber_answer

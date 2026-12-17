@@ -1,0 +1,85 @@
+/* Bitty's look, version 6165ff38fbb9: bitty.cool's design/brand/brand.css,
+   written by bitty-face-palette from packages/face (tokens.py, palette.py).
+   Change it there and run that again, never here; a copy elsewhere is
+   current while its version matches. Plain CSS custom properties: what's
+   here and the fonts to load are in bitty.cool's design/README.md. */
+
+/* her palette, her type, the light on her glass and her LEDs */
+:root {
+	--bitty-ink: #07041a;
+	--bitty-violet-100: #f3ecff;
+	--bitty-violet-200: #d9d0fb;
+	--bitty-violet-300: #b79cff;
+	--bitty-violet-400: #9b6cf2;
+	--bitty-violet-500: #8b5cf6;
+	--bitty-violet-600: #7c3aed;
+	--bitty-violet-800: #2a1670;
+	--bitty-cyan-100: #e8fbff;
+	--bitty-cyan-200: #c3f5fb;
+	--bitty-glow-blue: #3f6dff;
+	--bitty-pink-200: #ffaacd;
+	--bitty-pink-400: #ff5f96;
+	--bitty-pink-600: #ff2878;
+	--bitty-font-sans: 'Atkinson Hyperlegible Next Variable', 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+	--bitty-font-display: 'Pixelify Sans Variable', 'Pixelify Sans', 'Atkinson Hyperlegible Next Variable', 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+	--bitty-font-mono: 'Geist Mono', ui-monospace, monospace;
+	--bitty-backdrop:
+		radial-gradient(60rem 30rem at 0% -10%, color-mix(in oklab, var(--bitty-violet-500) 22%, transparent), transparent 70%),
+		radial-gradient(50rem 30rem at 100% 110%, color-mix(in oklab, var(--bitty-violet-600) 18%, transparent), transparent 70%);
+	/* an LED: lit when on, live or waiting on you, and unlit */
+	--bitty-led: var(--bitty-cyan-200);
+	--bitty-led-off: color-mix(in oklab, var(--bitty-violet-800) 70%, var(--bitty-ink));
+	color-scheme: dark;
+}
+
+/* shadcn's colours, as her console maps them */
+:root {
+	--background: var(--bitty-ink);
+	--foreground: var(--bitty-violet-100);
+	--card: color-mix(in oklab, var(--bitty-violet-800) 24%, var(--bitty-ink));
+	--card-foreground: var(--bitty-violet-100);
+	--popover: color-mix(in oklab, var(--bitty-violet-800) 40%, var(--bitty-ink));
+	--popover-foreground: var(--bitty-violet-100);
+	--primary: var(--bitty-violet-300);
+	--primary-foreground: var(--bitty-ink);
+	--secondary: color-mix(in oklab, var(--bitty-violet-800) 55%, var(--bitty-ink));
+	--secondary-foreground: var(--bitty-violet-100);
+	--muted: color-mix(in oklab, var(--bitty-violet-800) 35%, var(--bitty-ink));
+	--muted-foreground: color-mix(in oklab, var(--bitty-violet-200) 68%, var(--bitty-ink));
+	--accent: color-mix(in oklab, var(--bitty-violet-800) 60%, var(--bitty-ink));
+	--accent-foreground: var(--bitty-violet-100);
+	--destructive: oklch(0.72 0.17 15);
+	--border: color-mix(in oklab, var(--bitty-violet-300) 16%, transparent);
+	--input: color-mix(in oklab, var(--bitty-violet-300) 20%, transparent);
+	--ring: var(--bitty-violet-400);
+	--chart-1: var(--bitty-cyan-200);
+	--chart-2: var(--bitty-violet-300);
+	--chart-3: var(--bitty-violet-500);
+	--chart-4: var(--bitty-glow-blue);
+	--chart-5: var(--bitty-violet-800);
+	--radius: 0.625rem;
+	--sidebar: var(--card);
+	--sidebar-foreground: var(--foreground);
+	--sidebar-primary: var(--primary);
+	--sidebar-primary-foreground: var(--primary-foreground);
+	--sidebar-accent: var(--accent);
+	--sidebar-accent-foreground: var(--accent-foreground);
+	--sidebar-border: var(--border);
+	--sidebar-ring: var(--ring);
+}
+
+/* the light on her glass behind a page, staying put: on <body> */
+.bitty-backdrop::before {
+	content: '';
+	position: fixed;
+	inset: 0;
+	z-index: -1;
+	pointer-events: none;
+	background-image: var(--bitty-backdrop);
+}
+
+/* her pixels: a wordmark, titles, big figures and dates */
+.bitty-display {
+	font-family: var(--bitty-font-display);
+	font-weight: 600;
+}

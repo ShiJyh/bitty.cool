@@ -1,0 +1,39 @@
+{
+  "name": "bitty-openclaw-plugin",
+  "version": "1.0.0",
+  "description": "OpenClaw's side of Bitty: the watch's tools, skills and instant commands, through Bitty's server",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/skills.mjs",
+    "prepack": "npm run build",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test \"test/*.test.mjs\""
+  },
+  "files": [
+    "dist",
+    "skills",
+    "openclaw.plugin.json",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2"
+  },
+  "openclaw": {
+    "extensions": [
+      "./dist/index.js"
+    ],
+    "compat": {
+      "pluginApi": ">=2026.12.14",
+      "minGatewayVersion": "2026.12.14"
+    },
+    "build": {
+      "openclawVersion": "2026.12.14"
+    }
+  }
+}

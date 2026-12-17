@@ -1,0 +1,124 @@
+# A release, from a version tag (v1.2.3): the server's and the worker's images
+# on GitHub's container registry, and the watch app, signed with the
+# project's release key, on the release's page.
+#
+# The release key lives in the repository's secrets: BITTY_KEYSTORE_BASE64
+# (the keystore, base64), BITTY_KEYSTORE_PASSWORD, BITTY_KEY_ALIAS and
+# BITTY_KEY_PASSWORD. Lose it and installed watches can't update in place.
+#
+# A new image on GitHub's registry is private: after the first release, make
+# both packages public (each package's settings), or nobody can pull them.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  # a checkout of the tag installs that release: compose.yml's images, the
+  # server's and the watch's versions all say the tag's
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          want=${GITHUB_REF_NAME#v}
+          # the ${BITTY_VERSION:-…} below is compose.yml's text, not this shell's
+          # shellcheck disable=SC2016
+          compose=$(sed -n 's/.*bitty-server:${BITTY_VERSION:-\(.*\)}$/\1/p' deploy/compose.yml)
+          server=$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/server/pyproject.toml)
+          watch=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' apps/watch/app/build.gradle.kts)
+          echo "tag $want, deploy/compose.yml $compose, apps/server $server, apps/watch $watch"
+          [[ "$compose" == "$want" && "$server" == "$want" && "$watch" == "$want" ]]
+
+  images:
+    needs: version
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - image: bitty-server
+            context: .
+            file: apps/server/Dockerfile
+            platforms: linux/amd64,linux/arm64
+          - image: bitty-worker
+            context: apps/worker
+            file: apps/worker/Dockerfile
+            platforms: linux/amd64
+    steps:
+      # the worker's image (about 9 GB, nearly all CUDA) needs more of the
+      # runner's disk than it has free
+      - if: matrix.image == 'bitty-worker'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af
+          df -h /
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # latest follows only a release (a v1.2.3-rc1 tag doesn't move it)
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: ${{ matrix.platforms }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  watch:
+    needs: version
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/watch
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      # the runner's own Android SDK (ANDROID_HOME); Gradle fetches the platform it needs
+      - name: Build the signed app
+        env:
+          BITTY_KEYSTORE_BASE64: ${{ secrets.BITTY_KEYSTORE_BASE64 }}
+          BITTY_KEYSTORE_PASSWORD: ${{ secrets.BITTY_KEYSTORE_PASSWORD }}
+          BITTY_KEY_ALIAS: ${{ secrets.BITTY_KEY_ALIAS }}
+          BITTY_KEY_PASSWORD: ${{ secrets.BITTY_KEY_PASSWORD }}
+        run: |
+          # without the key the app would be signed with the runner's debug key,
+          # and no installed watch could update to it
+          [[ -n "$BITTY_KEYSTORE_BASE64" ]] || { echo "the release key isn't in the repository's secrets" >&2; exit 1; }
+          export BITTY_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          printf '%s' "$BITTY_KEYSTORE_BASE64" | base64 -d > "$BITTY_KEYSTORE"
+          ./gradlew assembleRelease
+          rm "$BITTY_KEYSTORE"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/bitty-watch.apk"
+          cp app/build/outputs/apk/release/baselineProfiles/0/app-release.dm "$RUNNER_TEMP/bitty-watch.dm"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ runner.temp }}/bitty-watch.apk
+            ${{ runner.temp }}/bitty-watch.dm
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}

@@ -1,0 +1,721 @@
+# Builds the parametric Bitty model (FreeCAD 1.1, PartDesign + one Draft path array).
+#
+# Look: a charger brick in the neon theme of the face tokens: dark violet body,
+# smoked glass face in a rim ring of the body's colour, amber fold-down prongs for
+# ears (servo driven), tank tracks on the sides and a segmented drag-chain tail.
+#
+# Every dimension lives in the "Params" spreadsheet; features only hold expressions
+# that point at it. Edit a value there and recompute; do not edit feature dimensions.
+# Then run check.FCMacro.
+#
+# Frame: millimetres, Z up, ground at Z=0, -Y is the face, +Y is the back (tail side),
+# tracks on -X/+X. Body centred on X and Y.
+#
+# Run headless: freecadcmd macros/build.FCMacro, with BITTY_OUT_DIR set to an empty
+# folder. It writes build_report.json there, and bitty.FCStd only if the model came out
+# valid; otherwise it saves nothing else and stops with an error. Then open that file in the
+# GUI, run theme.FCMacro and save: a headless save stores no colours and no
+# visibility. (Building inside the GUI stalled in FreeCAD 1.1.4 offscreen testing.)
+
+import json
+import math
+import os
+import sys
+import traceback
+
+import FreeCAD as App
+import Part
+import Sketcher
+from FreeCAD import Placement, Rotation, Vector
+
+# The face's shapes are Bitty's face tokens, which the icons, panel and site share.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "packages", "face", "src"))
+from bitty_face import tokens as F  # noqa: E402  (no dependencies)
+
+(BROW_L1, BROW_L2), (BROW_R1, BROW_R2) = F.LEFT_BROW, F.RIGHT_BROW
+
+# (alias, value, note). A value starting with "=" is derived; edit the inputs instead.
+PARAMS = [
+    ("# Body: the charger brick (front shell + back cover)",),
+    ("body_w", "76 mm", "Width (X)"),
+    ("body_d", "54 mm", "Depth (Y), face to back"),
+    ("body_h", "62 mm", "Height (Z)"),
+    ("body_wall", "2 mm", "Side, top and bottom wall"),
+    ("front_wall", "3.5 mm", "Front wall; the face plate and ring sit in a recess in it (see chk_face_backing)"),
+    ("corner_r", "10 mm", "Radius of the silhouette seen from the front; must exceed body_wall"),
+    ("edge_r", "3 mm", "Soft radius round the front face"),
+    ("ground_clear", "4 mm", "Height of the body underside above the ground"),
+    ("cover_t", "3 mm", "Back cover thickness; the seam sits this far from the back"),
+    ("cover_wall", "1.6 mm", "Back cover thickness inside the lip"),
+    ("cover_edge_r", "2 mm", "Soft radius round the back; keep below cover_t - seam_cut"),
+    ("seam_cut", "0.6 mm", "Chamfer on each side of the shell/cover parting line"),
+    ("lip_l", "3 mm", "Locating lip on the cover, reaching into the shell"),
+    ("lip_t", "1.2 mm", ""),
+    ("lip_clr", "0.2 mm", "Gap between lip and shell wall"),
+    ("# Face: smoked acrylic plate over one display, framed by the rim ring",),
+    ("face_w", "66 mm", "Black glass face plate"),
+    ("face_h", "52 mm", ""),
+    ("face_r", "10 mm", "Icon frame ratio would be 0.22 x face_h; chk_disp_corner limits it"),
+    ("face_t", "2 mm", "Plate and ring thickness = recess depth (both sit flush)"),
+    ("face_clr", "0.15 mm", "Clearance per side: plate to ring, ring to recess"),
+    ("face_dz", "0 mm", "Face centre above the body's mid-height"),
+    ("rim_w", "1.5 mm", "Rim ring width: printed in the body's colour, unlit"),
+    ("# Display (reference only): 2.4in 240x320 ILI9341 bare TFT panel, landscape. Check against the real part",),
+    ("disp_w", "60.26 mm", "Panel outline"),
+    ("disp_h", "42.72 mm", ""),
+    ("disp_t", "3.5 mm", "Panel + backlight + FPC fold allowance"),
+    ("disp_act_w", "48.96 mm", "Active area, assumed centred on the panel"),
+    ("disp_act_h", "36.72 mm", ""),
+    ("disp_clr", "0.3 mm", "Opening clearance round the panel"),
+    ("art_t", "0.3 mm", "Optical tape gap between panel and face plate; the screen art fills it"),
+    ("# Screen art (reference only): the neon face of the face tokens (packages/face), in its 900-unit frame",),
+    ("art_frame", "52 mm", "Screen size of the 900-unit frame, centred on the face. Keep equal to SCREEN frame_mm there"),
+    ("icon_eye_w", str(F.EYE_WIDTH), "Eyes: rounded rectangles, from the face tokens"),
+    ("icon_eye_h", str(F.EYE_HEIGHT), ""),
+    ("icon_eye_r", str(F.EYE_RADIUS), ""),
+    ("icon_eye_y", str(F.EYE_TOP), "Top edge"),
+    ("icon_eye_lx", str(F.EYE_LEFTS[0]), "Left edges"),
+    ("icon_eye_rx", str(F.EYE_LEFTS[1]), ""),
+    ("icon_brow_w", str(F.BROW_WIDTH), "Brows: round-capped strokes, from the face tokens"),
+    ("icon_brow_l_x1", str(BROW_L1[0]), ""),
+    ("icon_brow_l_x2", str(BROW_L2[0]), ""),
+    ("icon_brow_l_y", str(BROW_L1[1]), ""),
+    ("icon_brow_r_x1", str(BROW_R1[0]), "The raised one"),
+    ("icon_brow_r_y1", str(BROW_R1[1]), ""),
+    ("icon_brow_r_x2", str(BROW_R2[0]), ""),
+    ("icon_brow_r_y2", str(BROW_R2[1]), ""),
+    ("# Ears: fold-down plug prongs on micro servos (printed or aluminium, never live)",),
+    ("ear_w", "8 mm", "Prong width"),
+    ("ear_t", "3 mm", "Prong thickness"),
+    ("ear_len", "22 mm", "Pivot to tip"),
+    ("ear_tip_r", "2 mm", ""),
+    ("ear_hole_d", "3.5 mm", "Hole near the tip, like a US prong"),
+    ("ear_hole_from_tip", "5 mm", ""),
+    ("ear_spacing", "26 mm", "Centre to centre"),
+    ("ear_y", "=-6 mm", "Pivot position front/back (negative = towards the face)"),
+    ("pivot_depth", "3.5 mm", "Pivot axis below the top surface"),
+    ("barrel_r", "2.5 mm", "Hinge barrel at the prong root"),
+    ("pin_d", "1.6 mm", "Hinge pin"),
+    ("ear_fold_l", "0 deg", "0 = upright, 90 = folded back flat into its well ('asleep')"),
+    ("ear_fold_r", "0 deg", ""),
+    ("well_clr", "0.4 mm", "Clearance round a folded prong"),
+    ("well_wall", "1.5 mm", "Walls of the fold wells inside the body"),
+    ("# Servos (reference only): SG90-class micro servo, one per ear, linked to the prong by a pushrod",),
+    ("srv_x", "12.5 mm", ""),
+    ("srv_y", "32.5 mm", "Including mounting tabs"),
+    ("srv_z", "34 mm", "Including horn: SG90 clones measure 29-32 mm to the top of the output spline"),
+    ("srv_dy", "9 mm", "Servo centre behind the ear pivot"),
+    ("srv_gap", "1 mm", "Below the fold well"),
+    ("# Tracks: two wheels per side, friction-driven belt",),
+    ("wheel_r", "12 mm", "Wheel radius under the belt"),
+    ("drive_bore_clr", "0 mm", "Driven wheel D-bore: radial fit allowance on the shaft's arc and flat"),
+    ("idler_bore", "3.2 mm", "Idler: runs free on an M3 screw or 3 mm pin"),
+    ("flange_w", "1 mm", "Wheel flanges keep the belt on"),
+    ("flange_h", "1.5 mm", "Must stay below track_t"),
+    ("wheelbase", "28 mm", "Front to rear axle. The rear motor must stay in front of the cover lip"),
+    ("track_w", "13 mm", "Belt width"),
+    ("track_t", "2.5 mm", "Belt thickness without lugs"),
+    ("track_gap", "2 mm", "Gap between body side and wheel"),
+    ("belt_clr", "0.3 mm", "Axial running clearance per side between belt and flanges"),
+    ("lug_h", "1.5 mm", "Tread lug height"),
+    ("lug_l", "2 mm", "Tread lug length along the belt"),
+    ("lug_pitch", "5 mm", "Target lug pitch; actual pitch is rounded to fit"),
+    ("lug_embed", "0.2 mm", "Lug overlap into the belt so it fuses"),
+    ("axle_hole_d", "4 mm", "Holes in the body sides for shaft / idler axle"),
+    ("# Drive motors (reference only): N20 micro gearmotor, long-shaft variant",),
+    ("motor_l", "24 mm", "Gearbox + motor, without shaft"),
+    ("motor_w", "12 mm", ""),
+    ("motor_h", "10 mm", ""),
+    ("motor_shaft_d", "3 mm", ""),
+    ("shaft_flat", "2.5 mm", "D-shaft size across the flat"),
+    ("motor_inset", "1 mm", "Gearbox face to inner side wall (bracket space, clears the corner radius)"),
+    ("# Battery and controller (reference only)",),
+    ("batt_x", "40 mm", "LiPo 503040, standing behind the display"),
+    ("batt_y", "5 mm", ""),
+    ("batt_z", "30 mm", ""),
+    ("mcu_x", "21 mm", "Seeed XIAO ESP32-S3 size class, on the floor"),
+    ("mcu_y", "17.8 mm", ""),
+    ("mcu_z", "4 mm", ""),
+    ("int_gap", "1 mm", "Spacing between internal parts"),
+    ("# Tail: USB-C cable in a drag chain, leaving the back cover low down",),
+    ("cable_d", "4.5 mm", ""),
+    ("tail_exit_h", "9 mm", "Exit height above the body underside"),
+    ("collar_d", "7 mm", "Stop collar inside the cover that captures the cable"),
+    ("collar_l", "2 mm", ""),
+    ("cable_hole_clr", "0.3 mm", "Radial gap round the cable in the cover"),
+    ("tail_l0", "8 mm", "Straight run backwards out of the body"),
+    ("tail_r1", "14 mm", "Bend upwards (chain minimum bend radius)"),
+    ("tail_l2", "34 mm", "Rise"),
+    ("tail_r2", "14 mm", "Curl over the top"),
+    ("tail_l3", "22 mm", "Drop to the plug"),
+    ("link_s", "8 mm", "Chain link outer size (square section)"),
+    ("link_hole", "6 mm", "Chain link opening for the cable"),
+    ("link_len", "3.5 mm", "Chain link length; short enough that links clear each other on the bends"),
+    ("link_pitch", "5.8 mm", "Target link spacing; actual spacing is rounded to fit"),
+    ("link_r", "1.5 mm", "Soft radius on the link"),
+    ("boot_w", "12 mm", "USB-C plug overmould"),
+    ("boot_t", "6.5 mm", ""),
+    ("boot_l", "16 mm", ""),
+    ("boot_fillet", "2 mm", ""),
+    ("usbc_w", "8.25 mm", "USB-C plug shell (spec nominal)"),
+    ("usbc_t", "2.4 mm", ""),
+    ("usbc_l", "6.65 mm", ""),
+    ("# Derived (formulas, do not edit)",),
+    ("body_top", "=ground_clear + body_h", ""),
+    ("body_zc", "=ground_clear + body_h / 2", ""),
+    ("inner_r", "=corner_r - body_wall", "Inner silhouette radius"),
+    ("seam_y", "=body_d / 2 - cover_t", "Shell/cover parting plane"),
+    ("face_z", "=body_zc + face_dz", ""),
+    ("art_k", "=art_frame / 900", "mm per icon unit"),
+    ("pivot_z", "=body_top - pivot_depth", ""),
+    ("well_depth", "=pivot_depth + barrel_r + well_clr", ""),
+    ("r_out", "=wheel_r + track_t", "Belt outer radius at the wheels"),
+    ("axle_z", "=r_out + lug_h", "Axle height; lugs touch the ground"),
+    ("axle_y", "=wheelbase / 2", "Rear (+Y) wheel is driven"),
+    ("track_xi", "=body_w / 2 + track_gap", "Inner face of the wheel"),
+    ("wheel_len", "=track_w + 2 * belt_clr + 2 * flange_w", ""),
+    ("band_xi", "=track_xi + flange_w + belt_clr", "Inner face of the belt"),
+    ("shaft_l", "=body_wall + motor_inset + track_gap + wheel_len", "Shaft length needed past the gearbox face"),
+    ("lug_ns", "=round(wheelbase / lug_pitch) - 1", "Lugs per straight run"),
+    ("lug_sp", "=wheelbase / (lug_ns + 1)", ""),
+    ("lug_nc", "=round(pi * r_out / lug_pitch) + 1", "Lugs round each wheel end"),
+    ("tail_z", "=ground_clear + tail_exit_h", ""),
+    ("tail_y0", "=body_d / 2 - cover_wall - collar_l", "Cable path starts at the back of the stop collar"),
+    ("tail_end_y", "=tail_y0 + tail_l0 + tail_r1 + 2 * tail_r2", ""),
+    ("tail_end_z", "=tail_z + tail_r1 + tail_l2 - tail_l3", "Top of the plug boot"),
+    ("tail_len", "=tail_l0 + pi * tail_r1 / 2 + tail_l2 + pi * tail_r2 + tail_l3", "Path length"),
+    ("chain_start", "=body_d / 2 - tail_y0 + link_len / 2 + 0.5 mm", "First link centre, along the path"),
+    ("chain_end", "=link_len / 2 + 0.3 mm", "Last link centre before the plug boot"),
+    ("link_n", "=floor((tail_len - chain_start - chain_end) / link_pitch) + 1", "Number of links"),
+    ("link_sp", "=(tail_len - chain_start - chain_end) / (link_n - 1)", "Actual link spacing along the path"),
+    ("# Checks: clearances in mm, each must be >= 0. check.FCMacro reports these and any overlaps",),
+    ("chk_corner_r", "=corner_r - body_wall - lip_clr - lip_t - 0.1 mm", "Silhouette radius leaves room for the lip"),
+    ("chk_cover_edge", "=cover_t - seam_cut - cover_edge_r", ""),
+    ("chk_face_x", "=body_w / 2 - edge_r - face_w / 2 - rim_w - 2 * face_clr", "Face plate and rim ring inside the flat front"),
+    ("chk_face_z", "=body_h / 2 - edge_r - abs(face_dz) - face_h / 2 - rim_w - 2 * face_clr", ""),
+    ("chk_disp_x", "=face_w / 2 - disp_w / 2 - disp_clr", "Display opening hidden behind the face plate"),
+    ("chk_disp_z", "=face_h / 2 - disp_h / 2 - disp_clr", ""),
+    ("chk_disp_corner", "=face_r - sqrt(max(0 mm; disp_w / 2 + disp_clr - face_w / 2 + face_r) ^ 2 + max(0 mm; disp_h / 2 + disp_clr - face_h / 2 + face_r) ^ 2)", "... also at the plate's rounded corners"),
+    ("chk_face_backing", "=front_wall - face_t - 0.8 mm", "Ledge behind the plate and ring is at least 0.8 mm thick"),
+    ("chk_art_right", "=disp_act_w / 2 - (max(icon_eye_lx + icon_eye_w; icon_eye_rx + icon_eye_w; icon_brow_l_x2 + icon_brow_w / 2; icon_brow_r_x2 + icon_brow_w / 2; icon_brow_l_x1 + icon_brow_w / 2; icon_brow_r_x1 + icon_brow_w / 2) - 450) * art_k", "Screen art inside the active area, from the extremes of every feature"),
+    ("chk_art_left", "=disp_act_w / 2 - (450 - min(icon_eye_lx; icon_eye_rx; icon_brow_l_x1 - icon_brow_w / 2; icon_brow_r_x1 - icon_brow_w / 2; icon_brow_l_x2 - icon_brow_w / 2; icon_brow_r_x2 - icon_brow_w / 2)) * art_k", ""),
+    ("chk_art_top", "=disp_act_h / 2 - (450 - min(icon_eye_y; icon_brow_l_y - icon_brow_w / 2; icon_brow_r_y1 - icon_brow_w / 2; icon_brow_r_y2 - icon_brow_w / 2)) * art_k", ""),
+    ("chk_art_bottom", "=disp_act_h / 2 - (max(icon_eye_y + icon_eye_h; icon_brow_l_y + icon_brow_w / 2; icon_brow_r_y1 + icon_brow_w / 2; icon_brow_r_y2 + icon_brow_w / 2) - 450) * art_k", ""),
+    ("chk_ear_well", "=seam_y - lip_l - (ear_y + ear_len + well_clr + well_wall)", "Fold well ends before the cover lip"),
+    ("chk_motor_cover", "=seam_y - lip_l - axle_y - motor_w / 2 - int_gap", "Rear motor to the cover lip"),
+    ("chk_motor_corner", "=inner_r - sqrt(max(0 mm; inner_r - motor_inset) ^ 2 + max(0 mm; inner_r - (axle_z - motor_h / 2 - ground_clear - body_wall)) ^ 2)", "Motor clear of the inner floor/side radius"),
+    ("chk_motor_middle", "=body_w - 2 * body_wall - 2 * motor_inset - 2 * motor_l", "Between the two motors"),
+    ("chk_flange", "=track_t - flange_h", "Flanges stay below the belt surface"),
+    ("chk_wheel_gap", "=wheelbase - 2 * (wheel_r + flange_h) - 1 mm", "Front and rear wheels clear each other"),
+    ("chk_shaft_fit", "=drive_bore_clr", "0 = nominal line-to-line fit on the D-shaft"),
+    ("chk_cable_stop", "=(collar_d - cable_d) / 2 - cable_hole_clr - 0.5 mm", "Collar overlaps the cover hole by at least 0.5 mm"),
+    ("chk_link_bend1", "=(link_hole - cable_d) / 2 - link_len ^ 2 / (8 * tail_r1) - 0.2 mm", "Cable clears the link opening on the lower bend"),
+    ("chk_link_bend2", "=(link_hole - cable_d) / 2 - link_len ^ 2 / (8 * tail_r2) - 0.2 mm", "... and on the curl"),
+    ("chk_link_gap1", "=2 * (tail_r1 - link_s / 2) * tan(link_sp / tail_r1 * 90 / pi) - link_len - 0.2 mm", "Neighbouring links clear at their inside corners on the lower bend"),
+    ("chk_link_gap2", "=2 * (tail_r2 - link_s / 2) * tan(link_sp / tail_r2 * 90 / pi) - link_len - 0.2 mm", "... and on the curl"),
+    ("chk_plug_ground", "=tail_end_z - boot_l - usbc_l", "USB-C plug tip above the ground"),
+]
+
+ROT = {
+    "X": Rotation(Vector(0, 1, 0), 90),
+    "Y": Rotation(Vector(1, 0, 0), -90),
+    "Z": Rotation(),
+}
+FRONT_PLANE = Rotation(Vector(1, 0, 0), 90)  # sketch X -> global X, sketch Y -> global Z, normal along Y
+
+
+def E(expr):
+    return expr.replace("$", "Params.")
+
+
+def num(alias):
+    for row in PARAMS:
+        if row[0] == alias:
+            return float(row[1].lstrip("=").split()[0])
+    raise KeyError(alias)
+
+
+def make_params(doc):
+    sheet = doc.addObject("Spreadsheet::Sheet", "Params")
+    sheet.set("A1", "Parameter")
+    sheet.set("B1", "Value")
+    sheet.set("C1", "Notes")
+    row = 2
+    for entry in PARAMS:
+        if len(entry) == 1:
+            row += 1
+            sheet.set(f"A{row}", entry[0].lstrip("# "))
+            sheet.setStyle(f"A{row}", "bold")
+        else:
+            alias, value, note = entry
+            sheet.set(f"A{row}", alias)
+            sheet.set(f"B{row}", value)
+            sheet.setAlias(f"B{row}", alias)
+            if note:
+                sheet.set(f"C{row}", note)
+        row += 1
+    sheet.setColumnWidth("A", 130)
+    sheet.setColumnWidth("C", 480)
+    return sheet
+
+
+def set_exprs(obj, **exprs):
+    for prop, expr in exprs.items():
+        obj.setExpression(prop.replace("__", "."), E(expr))
+
+
+def box(body, name, L, W, H, x, y, z, sub=False):
+    f = body.newObject("PartDesign::SubtractiveBox" if sub else "PartDesign::AdditiveBox", name)
+    set_exprs(f, Length=L, Width=W, Height=H,
+              Placement__Base__x=x, Placement__Base__y=y, Placement__Base__z=z)
+    return f
+
+
+def cyl(body, name, r, h, x, y, z, axis="Z", sub=False):
+    """Cylinder whose base circle is centred at (x, y, z) and extends along +axis."""
+    f = body.newObject("PartDesign::SubtractiveCylinder" if sub else "PartDesign::AdditiveCylinder", name)
+    f.Placement = Placement(Vector(), ROT[axis])
+    set_exprs(f, Radius=r, Height=h,
+              Placement__Base__x=x, Placement__Base__y=y, Placement__Base__z=z)
+    return f
+
+
+def along(e, d):
+    """Straight edge parallel to d (checked from its end points, as blend edges have no Curve type)."""
+    if len(e.Vertexes) != 2:
+        return False
+    v = e.Vertexes[1].Point - e.Vertexes[0].Point
+    return abs(e.Length - v.Length) < 1e-6 and abs(abs(v.normalize().dot(d)) - 1) < 1e-9
+
+
+def all_at(e, coord, value):
+    return all(abs(getattr(v.Point, coord) - value) < 1e-6 for v in e.Vertexes)
+
+
+def dress(doc, body, kind, name, base, pred, size):
+    """Fillet or chamfer the edges of base picked by pred. Only used on shapes whose
+    topology cannot change with the parameters (boxes, pads of fixed profiles)."""
+    doc.recompute()
+    edges = [f"Edge{i + 1}" for i, e in enumerate(base.Shape.Edges) if pred(e)]
+    f = body.newObject(f"PartDesign::{kind}", name)
+    f.Base = (base, edges)
+    f.setExpression("Radius" if kind == "Fillet" else "Size", E(size))
+    return f
+
+
+def rrect_sketch(body, name, loops, y, z, x="0 mm"):
+    """Sketch in a front-facing plane at (0, y, z) holding centred rounded rectangles.
+    loops: list of (w, h, r) expressions. Fully constrained."""
+    sk = body.newObject("Sketcher::SketchObject", name)
+    sk.MapMode = "Deactivated"
+    sk.Placement = Placement(Vector(), FRONT_PLANE)
+    set_exprs(sk, Placement__Base__x=x, Placement__Base__y=y, Placement__Base__z=z)
+    for k, (w, h, r) in enumerate(loops):
+        W, H, R = 40.0 - 6 * k, 30.0 - 6 * k, 4.0  # placeholder shape, solved by the constraints
+        g0 = len(sk.Geometry)
+        L = [((-W / 2 + R, -H / 2), (W / 2 - R, -H / 2)), ((W / 2, -H / 2 + R), (W / 2, H / 2 - R)),
+             ((W / 2 - R, H / 2), (-W / 2 + R, H / 2)), ((-W / 2, H / 2 - R), (-W / 2, -H / 2 + R))]
+        C = [(W / 2 - R, -H / 2 + R, -90, 0), (W / 2 - R, H / 2 - R, 0, 90),
+             (-W / 2 + R, H / 2 - R, 90, 180), (-W / 2 + R, -H / 2 + R, 180, 270)]
+        geo = []
+        for i in range(4):
+            (a, b) = L[i]
+            geo.append(Part.LineSegment(Vector(a[0], a[1], 0), Vector(b[0], b[1], 0)))
+            cx, cy, a0, a1 = C[i]
+            geo.append(Part.ArcOfCircle(Part.Circle(Vector(cx, cy, 0), Vector(0, 0, 1), R),
+                                        math.radians(a0), math.radians(a1)))
+        sk.addGeometry(geo, False)
+        ln = [g0 + 2 * i for i in range(4)]       # bottom, right, top, left
+        arc = [g0 + 2 * i + 1 for i in range(4)]  # BR, TR, TL, BL
+        cons = []
+        for i in range(4):
+            cons.append(Sketcher.Constraint("Tangent", ln[i], 2, arc[i], 1))
+            cons.append(Sketcher.Constraint("Tangent", arc[i], 2, ln[(i + 1) % 4], 1))
+        cons += [Sketcher.Constraint("Horizontal", ln[0]), Sketcher.Constraint("Horizontal", ln[2]),
+                 Sketcher.Constraint("Vertical", ln[1]), Sketcher.Constraint("Vertical", ln[3]),
+                 Sketcher.Constraint("Equal", arc[0], arc[1]), Sketcher.Constraint("Equal", arc[0], arc[2]),
+                 Sketcher.Constraint("Equal", arc[0], arc[3]),
+                 Sketcher.Constraint("Symmetric", arc[0], 3, arc[2], 3, -1, 1)]
+        sk.addConstraint(cons)
+        for tag, c, expr in (("w", Sketcher.Constraint("DistanceX", ln[3], 1, ln[1], 1, W), w),
+                             ("h", Sketcher.Constraint("DistanceY", ln[0], 1, ln[2], 1, H), h),
+                             ("r", Sketcher.Constraint("Radius", arc[0], R), r)):
+            i = sk.addConstraint(c)
+            sk.renameConstraint(i, f"{tag}{k}")
+            sk.setExpression(f"Constraints.{tag}{k}", E(expr))
+    return sk
+
+
+def prism(body, name, loops, y_from, y_to, z, sub=False, x="0 mm"):
+    """Pad (or pocket) the rounded-rectangle loops, centred on (x, z), between two Y planes."""
+    sk = rrect_sketch(body, f"{name}Sketch", loops, f"(({y_from}) + ({y_to})) / 2", z, x)
+    f = body.newObject("PartDesign::Pocket" if sub else "PartDesign::Pad", name)
+    f.Profile = sk
+    f.SideType = "Symmetric"
+    f.setExpression("Length", E(f"({y_to}) - ({y_from})"))
+    return f
+
+
+OUTER = ("$body_w", "$body_h", "$corner_r")
+
+
+def inset(d):
+    return (f"$body_w - 2 * ({d})", f"$body_h - 2 * ({d})", f"$corner_r - ({d})")
+
+
+def build_shell(doc):
+    bd = doc.addObject("PartDesign::Body", "Shell")
+    D2 = num("body_d") / 2
+    seam = D2 - num("cover_t")
+    pad = prism(bd, "ShellForm", [OUTER], "-$body_d / 2", "$seam_y", "$body_zc")
+    fr = dress(doc, bd, "Fillet", "FaceSoften", pad, lambda e: all_at(e, "y", -D2), "$edge_r")
+    dress(doc, bd, "Chamfer", "SeamChamfer", fr, lambda e: all_at(e, "y", seam), "$seam_cut")
+    prism(bd, "Cavity", [inset("$body_wall")], "-$body_d / 2 + $front_wall", "$seam_y + 1 mm", "$body_zc", sub=True)
+    prism(bd, "FaceRecess", [("$face_w + 2 * $rim_w + 4 * $face_clr", "$face_h + 2 * $rim_w + 4 * $face_clr",
+                              "$face_r + $rim_w + 2 * $face_clr")],
+          "-$body_d / 2 - 1 mm", "-$body_d / 2 + $face_t", "$face_z", sub=True)
+    box(bd, "DisplayOpening", "$disp_w + 2 * $disp_clr", "$front_wall + 2 mm", "$disp_h + 2 * $disp_clr",
+        "-$disp_w / 2 - $disp_clr", "-$body_d / 2", "$face_z - $disp_h / 2 - $disp_clr", sub=True)
+    for s, tag in ((-1, "L"), (1, "R")):
+        sx = "-" if s < 0 else ""
+        ex = f"{sx}$ear_spacing / 2"
+        half = "($ear_w / 2 + $well_clr)"
+        box(bd, f"WellHousing{tag}", f"2 * ({half} + $well_wall)",
+            "$barrel_r + $ear_len + 2 * $well_clr + 2 * $well_wall", "$well_depth + $well_wall - 0.5 mm",
+            f"{ex} - {half} - $well_wall", "$ear_y - $barrel_r - $well_clr - $well_wall",
+            "$body_top - $well_depth - $well_wall")  # top stops inside the top wall
+        box(bd, f"Well{tag}", f"2 * ({half})", "$barrel_r + $ear_len + 2 * $well_clr", "$well_depth + 1 mm",
+            f"{ex} - {half}", "$ear_y - $barrel_r - $well_clr", "$body_top - $well_depth", sub=True)
+        cyl(bd, f"PinHole{tag}", "$pin_d / 2", f"2 * ({half} + $well_wall) + 2 mm",
+            f"{ex} - {half} - $well_wall - 1 mm", "$ear_y", "$pivot_z", axis="X", sub=True)
+    for sy, tag in (("", "Rear"), ("-", "Front")):
+        cyl(bd, f"AxleHole{tag}", "$axle_hole_d / 2", "$body_w + 2 mm",
+            "-$body_w / 2 - 1 mm", f"{sy}$axle_y", "$axle_z", axis="X", sub=True)
+    return bd
+
+
+def build_cover(doc):
+    bd = doc.addObject("PartDesign::Body", "BackCover")
+    D2 = num("body_d") / 2
+    seam = D2 - num("cover_t")
+    pad = prism(bd, "CoverForm", [OUTER], "$seam_y", "$body_d / 2", "$body_zc")
+    fr = dress(doc, bd, "Fillet", "BackSoften", pad, lambda e: all_at(e, "y", D2), "$cover_edge_r")
+    dress(doc, bd, "Chamfer", "SeamChamfer", fr, lambda e: all_at(e, "y", seam), "$seam_cut")
+    lip = inset("$body_wall + $lip_clr")
+    prism(bd, "Lip", [lip], "$seam_y - $lip_l", "$seam_y + 0.5 mm", "$body_zc")
+    prism(bd, "CoverHollow", [inset("$body_wall + $lip_clr + $lip_t")],
+          "$seam_y - $lip_l - 1 mm", "$body_d / 2 - $cover_wall", "$body_zc", sub=True)
+    cyl(bd, "CableHole", "$cable_d / 2 + $cable_hole_clr", "$cover_t + 2 mm",
+        "0 mm", "$seam_y - 1 mm", "$tail_z", axis="Y", sub=True)
+    return bd
+
+
+def build_face(doc):
+    bd = doc.addObject("PartDesign::Body", "FacePlate")
+    prism(bd, "Glass", [("$face_w", "$face_h", "$face_r")], "-$body_d / 2", "-$body_d / 2 + $face_t", "$face_z")
+    return bd
+
+
+def build_rim(doc):
+    # A ring round the face plate, printed in the body's colour and unlit: only the
+    # face on the screen glows.
+    bd = doc.addObject("PartDesign::Body", "RimRing")
+    prism(bd, "Ring", [("$face_w + 2 * $face_clr + 2 * $rim_w", "$face_h + 2 * $face_clr + 2 * $rim_w",
+                        "$face_r + $face_clr + $rim_w"),
+                       ("$face_w + 2 * $face_clr", "$face_h + 2 * $face_clr", "$face_r + $face_clr")],
+          "-$body_d / 2", "-$body_d / 2 + $face_t", "$face_z")
+    return bd
+
+
+def build_ear(doc, s, tag):
+    bd = doc.addObject("PartDesign::Body", f"Ear{tag}")
+    sx = "-" if s < 0 else ""
+    ex = f"{sx}$ear_spacing / 2"
+    tip = num("ground_clear") + num("body_h") - num("pivot_depth") + num("ear_len")
+    blade = box(bd, f"Blade{tag}", "$ear_w", "$ear_t", "$ear_len", f"{ex} - $ear_w / 2",
+                "$ear_y - $ear_t / 2", "$pivot_z")
+    dress(doc, bd, "Fillet", f"Tip{tag}", blade,
+          lambda e: along(e, Vector(0, 1, 0)) and all_at(e, "z", tip), "$ear_tip_r")
+    cyl(bd, f"Barrel{tag}", "$barrel_r", "$ear_w", f"{ex} - $ear_w / 2", "$ear_y", "$pivot_z", axis="X")
+    cyl(bd, f"Hole{tag}", "$ear_hole_d / 2", "$ear_t + 2 mm", ex, "$ear_y - $ear_t / 2 - 1 mm",
+        "$pivot_z + $ear_len - $ear_hole_from_tip", axis="Y", sub=True)
+    cyl(bd, f"Pin{tag}", "$pin_d / 2", "$ear_w + 2 mm", f"{ex} - $ear_w / 2 - 1 mm", "$ear_y", "$pivot_z",
+        axis="X", sub=True)
+    # Fold about the hinge axis (X through ear_y, pivot_z): rotate by -fold so the tip goes back (+Y).
+    fold = f"$ear_fold_{tag.lower()}"
+    bd.Placement = Placement(Vector(), Rotation(Vector(1, 0, 0), 0))
+    set_exprs(bd, Placement__Rotation__Axis__x="1", Placement__Rotation__Axis__y="0",
+              Placement__Rotation__Axis__z="0", Placement__Rotation__Angle=f"-{fold}",
+              Placement__Base__y=f"$ear_y - ($ear_y * cos(-{fold}) - $pivot_z * sin(-{fold}))",
+              Placement__Base__z=f"$pivot_z - ($ear_y * sin(-{fold}) + $pivot_z * cos(-{fold}))")
+    return bd
+
+
+def build_track(doc, s, tag):
+    bd = doc.addObject("PartDesign::Body", f"Track{tag}")
+    bx = "$band_xi" if s > 0 else "-($band_xi + $track_w)"
+    bx_cut = f"{bx} - 1 mm"
+    cyl(bd, f"BeltRear{tag}", "$r_out", "$track_w", bx, "$axle_y", "$axle_z", axis="X")
+    cyl(bd, f"BeltFront{tag}", "$r_out", "$track_w", bx, "-$axle_y", "$axle_z", axis="X")
+    box(bd, f"BeltMid{tag}", "$track_w", "$wheelbase", "2 * $r_out", bx, "-$axle_y", "$axle_z - $r_out")
+    cyl(bd, f"BeltInRear{tag}", "$wheel_r", "$track_w + 2 mm", bx_cut, "$axle_y", "$axle_z", axis="X", sub=True)
+    cyl(bd, f"BeltInFront{tag}", "$wheel_r", "$track_w + 2 mm", bx_cut, "-$axle_y", "$axle_z", axis="X", sub=True)
+    box(bd, f"BeltInMid{tag}", "$track_w + 2 mm", "$wheelbase", "2 * $wheel_r",
+        bx_cut, "-$axle_y", "$axle_z - $wheel_r", sub=True)
+
+    yaxis = next(f for f in bd.Origin.OriginFeatures if f.Role == "Y_Axis")
+    for run, z in (("Bottom", "$axle_z - $r_out - $lug_h"), ("Top", "$axle_z + $r_out - $lug_embed")):
+        lug = box(bd, f"Lug{run}{tag}", "$track_w", "$lug_l", "$lug_h + $lug_embed",
+                  bx, "-$axle_y + $lug_sp - $lug_l / 2", z)
+        lp = bd.newObject("PartDesign::LinearPattern", f"Lugs{run}{tag}")
+        lp.Originals = [lug]
+        lp.Direction = (yaxis, [""])
+        set_exprs(lp, Length="($lug_ns - 1) * $lug_sp", Occurrences="$lug_ns")
+        bd.Tip = lp  # newObject does not move the tip onto a pattern
+
+    for end, sy in (("Rear", ""), ("Front", "-")):
+        axis = bd.newObject("PartDesign::Line", f"Axle{end}{tag}")
+        axis.MapMode = "Deactivated"
+        axis.Placement = Placement(Vector(), ROT["X"])
+        set_exprs(axis, Placement__Base__y=f"{sy}$axle_y", Placement__Base__z="$axle_z")
+        lug = box(bd, f"Lug{end}{tag}", "$track_w", "$lug_l", "$lug_h + $lug_embed",
+                  bx, f"{sy}$axle_y - $lug_l / 2", "$axle_z - $r_out - $lug_h")
+        pp = bd.newObject("PartDesign::PolarPattern", f"Lugs{end}{tag}")
+        pp.Originals = [lug]
+        pp.Axis = (axis, [""])
+        pp.Angle = 180
+        pp.Reversed = end == "Front"  # positive rotation about +X turns the bottom towards +Y
+        set_exprs(pp, Occurrences="$lug_nc")
+        bd.Tip = pp
+    return bd
+
+
+def build_wheel(doc, s, tag, end):
+    bd = doc.addObject("PartDesign::Body", f"{'Sprocket' if end == 'Rear' else 'Idler'}{tag}")
+    y = "$axle_y" if end == "Rear" else "-$axle_y"
+
+    def x0(off, length):
+        return f"$track_xi + {off}" if s > 0 else f"-($track_xi + {off} + {length})"
+
+    n = bd.Name
+    hub = "$track_w + 2 * $belt_clr"
+    cyl(bd, f"{n}Hub", "$wheel_r", hub, x0("$flange_w", hub), y, "$axle_z", axis="X")
+    cyl(bd, f"{n}FlangeIn", "$wheel_r + $flange_h", "$flange_w", x0("0 mm", "$flange_w"), y, "$axle_z", axis="X")
+    cyl(bd, f"{n}FlangeOut", "$wheel_r + $flange_h", "$flange_w",
+        x0(f"$flange_w + {hub}", "$flange_w"), y, "$axle_z", axis="X")
+    bore_r = "$motor_shaft_d / 2 + $drive_bore_clr" if end == "Rear" else "$idler_bore / 2"
+    cyl(bd, f"{n}Bore", bore_r, "$wheel_len + 2 mm", x0("-1 mm", "$wheel_len + 2 mm"),
+        y, "$axle_z", axis="X", sub=True)
+    if end == "Rear":
+        # D-bore following the N20 shaft flat, so the driven wheel takes torque. The allowance
+        # moves the arc out and the flat up by the same amount.
+        box(bd, f"{n}BoreFlat", "$wheel_len", "$motor_shaft_d + 2 * $drive_bore_clr", "$motor_shaft_d",
+            x0("0 mm", "$wheel_len"), f"{y} - $motor_shaft_d / 2 - $drive_bore_clr",
+            "$axle_z - $motor_shaft_d / 2 + $shaft_flat + $drive_bore_clr")
+    return bd
+
+
+def build_motor(doc, s, tag):
+    bd = doc.addObject("PartDesign::Body", f"Motor{tag}")
+    face = "$body_w / 2 - $body_wall - $motor_inset"
+    bx = f"{face} - $motor_l" if s > 0 else f"-({face})"
+    sx = f"{face}" if s > 0 else f"-({face} + $shaft_l)"
+    box(bd, f"Gearmotor{tag}", "$motor_l", "$motor_w", "$motor_h", bx,
+        "$axle_y - $motor_w / 2", "$axle_z - $motor_h / 2")
+    cyl(bd, f"Shaft{tag}", "$motor_shaft_d / 2", "$shaft_l", sx, "$axle_y", "$axle_z", axis="X")
+    box(bd, f"ShaftFlat{tag}", "$shaft_l + 1 mm", "$motor_shaft_d", "$motor_shaft_d",
+        sx if s > 0 else f"{sx} - 1 mm", "$axle_y - $motor_shaft_d / 2",
+        "$axle_z - $motor_shaft_d / 2 + $shaft_flat", sub=True)
+    return bd
+
+
+def build_servo(doc, s, tag):
+    bd = doc.addObject("PartDesign::Body", f"Servo{tag}")
+    sx = "-" if s < 0 else ""
+    box(bd, f"ServoBody{tag}", "$srv_x", "$srv_y", "$srv_z", f"{sx}$ear_spacing / 2 - $srv_x / 2",
+        "$ear_y + $srv_dy - $srv_y / 2", "$body_top - $well_depth - $well_wall - $srv_gap - $srv_z")
+    return bd
+
+
+ART_Y = "-$body_d / 2 + $face_t"  # front of the art = back of the face plate
+
+
+def build_refs(doc):
+    disp = doc.addObject("PartDesign::Body", "Display")
+    box(disp, "Panel", "$disp_w", "$disp_t", "$disp_h", "-$disp_w / 2",
+        "-$body_d / 2 + $face_t + $art_t", "$face_z - $disp_h / 2")
+    # The neon face the screen shows, standing in the tape gap so it reads in renders.
+    # Not a physical part. Icon (u, v) maps to x = (u - 450) k, z = face_z + (450 - v) k.
+    k, t = "$art_k", "$art_t + 0.1 mm"
+
+    def ux(u):
+        return f"({u} - 450) * {k}"
+
+    def vz(v):
+        return f"$face_z + (450 - {v}) * {k}"
+
+    for tag, lx in (("L", "$icon_eye_lx"), ("R", "$icon_eye_rx")):
+        prism(disp, f"Eye{tag}", [(f"$icon_eye_w * {k}", f"$icon_eye_h * {k}", f"$icon_eye_r * {k}")],
+              ART_Y, f"{ART_Y} + {t}", vz("($icon_eye_y + $icon_eye_h / 2)"), x=ux(f"({lx} + $icon_eye_w / 2)"))
+    half = f"$icon_brow_w / 2 * {k}"
+    for tag, (x1, y1, x2, y2) in (("L", ("$icon_brow_l_x1", "$icon_brow_l_y", "$icon_brow_l_x2", "$icon_brow_l_y")),
+                                  ("R", ("$icon_brow_r_x1", "$icon_brow_r_y1", "$icon_brow_r_x2", "$icon_brow_r_y2"))):
+        px, pz = ux(x1), vz(y1)
+        ang = f"atan2(({y1} - {y2}) * {k}; ({x2} - {x1}) * {k})"
+        stroke = disp.newObject("PartDesign::AdditiveBox", f"Brow{tag}")
+        stroke.Placement = Placement(Vector(), Rotation(Vector(0, -1, 0), 0))
+        # Rotating about -Y turns the box's length (X) up towards +Z; its centreline starts at p1.
+        set_exprs(stroke, Length=f"sqrt((({x2} - {x1}) * {k}) ^ 2 + (({y1} - {y2}) * {k}) ^ 2)", Width=t,
+                  Height=f"2 * {half}", Placement__Rotation__Axis__x="0", Placement__Rotation__Axis__y="-1",
+                  Placement__Rotation__Axis__z="0", Placement__Rotation__Angle=ang,
+                  Placement__Base__x=f"{px} + {half} * sin({ang})", Placement__Base__y=ART_Y,
+                  Placement__Base__z=f"{pz} - {half} * cos({ang})")
+        for end, (u, v) in (("A", (x1, y1)), ("B", (x2, y2))):
+            cyl(disp, f"Brow{tag}Cap{end}", half, t, ux(u), ART_Y, vz(v), axis="Y")
+
+    behind_display = "-$body_d / 2 + $face_t + $art_t + $disp_t + $int_gap"
+    batt = doc.addObject("PartDesign::Body", "Battery")
+    box(batt, "LiPo", "$batt_x", "$batt_y", "$batt_z", "-$batt_x / 2", behind_display,
+        "$ground_clear + $body_wall + $int_gap")
+    mcu = doc.addObject("PartDesign::Body", "Controller")
+    box(mcu, "Board", "$mcu_x", "$mcu_y", "$mcu_z", "-$mcu_x / 2", f"{behind_display} + $batt_y + $int_gap",
+        "$ground_clear + $body_wall")
+    return [disp, batt, mcu]
+
+
+def build_tail(doc):
+    bd = doc.addObject("PartDesign::Body", "Tail")
+    y0 = num("body_d") / 2 - num("cover_wall") - num("collar_l")
+    z0 = num("ground_clear") + num("tail_exit_h")
+    l0, r1, l2, r2, l3 = (num(a) for a in ("tail_l0", "tail_r1", "tail_l2", "tail_r2", "tail_l3"))
+
+    # Path in the YZ plane: sketch u = global Y, v = global Z.
+    path = bd.newObject("Sketcher::SketchObject", "TailPath")
+    path.MapMode = "Deactivated"
+    path.Placement = Placement(Vector(), Rotation(Vector(1, 1, 1), 120))
+    u1 = y0 + l0
+    u2, vt = u1 + r1, z0 + r1 + l2
+    u3 = u2 + 2 * r2
+    path.addGeometry([
+        Part.LineSegment(Vector(y0, z0, 0), Vector(u1, z0, 0)),
+        Part.ArcOfCircle(Part.Circle(Vector(u1, z0 + r1, 0), Vector(0, 0, 1), r1), -math.pi / 2, 0),
+        Part.LineSegment(Vector(u2, z0 + r1, 0), Vector(u2, vt, 0)),
+        Part.ArcOfCircle(Part.Circle(Vector(u2 + r2, vt, 0), Vector(0, 0, 1), r2), 0, math.pi),
+        Part.LineSegment(Vector(u3, vt, 0), Vector(u3, vt - l3, 0)),
+    ], False)
+    path.addConstraint([
+        Sketcher.Constraint("Tangent", 0, 2, 1, 1),
+        Sketcher.Constraint("Tangent", 1, 2, 2, 1),
+        Sketcher.Constraint("Tangent", 2, 2, 3, 2),
+        Sketcher.Constraint("Tangent", 3, 1, 4, 1),
+        Sketcher.Constraint("Horizontal", 0),
+        Sketcher.Constraint("Vertical", 2),
+        Sketcher.Constraint("Vertical", 4),
+    ])
+    for alias, c in (("tail_y0", Sketcher.Constraint("DistanceX", -1, 1, 0, 1, y0)),
+                     ("tail_z", Sketcher.Constraint("DistanceY", -1, 1, 0, 1, z0)),
+                     ("tail_l0", Sketcher.Constraint("Distance", 0, l0)),
+                     ("tail_r1", Sketcher.Constraint("Radius", 1, r1)),
+                     ("tail_l2", Sketcher.Constraint("Distance", 2, l2)),
+                     ("tail_r2", Sketcher.Constraint("Radius", 3, r2)),
+                     ("tail_l3", Sketcher.Constraint("Distance", 4, l3))):
+        i = path.addConstraint(c)
+        path.renameConstraint(i, alias)
+        path.setExpression(f"Constraints.{alias}", f"Params.{alias}")
+
+    prof = bd.newObject("Sketcher::SketchObject", "TailSection")
+    prof.MapMode = "Deactivated"
+    prof.Placement = Placement(Vector(), ROT["Y"])
+    set_exprs(prof, Placement__Base__y="$tail_y0", Placement__Base__z="$tail_z")
+    prof.addGeometry(Part.Circle(Vector(), Vector(0, 0, 1), num("cable_d") / 2), False)
+    prof.addConstraint(Sketcher.Constraint("Coincident", 0, 3, -1, 1))
+    i = prof.addConstraint(Sketcher.Constraint("Diameter", 0, num("cable_d")))
+    prof.renameConstraint(i, "cable_d")
+    prof.setExpression("Constraints.cable_d", "Params.cable_d")
+
+    doc.recompute()
+    pipe = bd.newObject("PartDesign::AdditivePipe", "TailCable")
+    pipe.Profile = (prof, [""])
+    pipe.Spine = (path, [f"Edge{i + 1}" for i in range(len(path.Shape.Edges))])
+    # The collar inside the cover stops the cable pulling out; the chain carries the bending.
+    cyl(bd, "StopCollar", "$collar_d / 2", "$collar_l", "0 mm", "$tail_y0", "$tail_z", axis="Y")
+
+    # One drag-chain link, centred on the origin with its length along X, repeated along the path.
+    link = doc.addObject("PartDesign::Body", "TailLink")
+    blk = box(link, "LinkBlock", "$link_len", "$link_s", "$link_s", "-$link_len / 2", "-$link_s / 2", "-$link_s / 2")
+    rl = dress(doc, link, "Fillet", "LinkRound", blk, lambda e: along(e, Vector(1, 0, 0)), "$link_r")
+    box(link, "LinkOpening", "$link_len + 2 mm", "$link_hole", "$link_hole",
+        "-$link_len / 2 - 1 mm", "-$link_hole / 2", "-$link_hole / 2", sub=True)
+    link.Visibility = False
+
+    import Draft
+    doc.recompute()
+    chain = Draft.make_path_array(link, path, 2)
+    chain.Label = "TailChain"
+    chain.Align = True
+    set_exprs(chain, Count="$link_n", StartOffset="$chain_start", EndOffset="$chain_end")
+
+    boot = doc.addObject("PartDesign::Body", "PlugBoot")
+    blk = box(boot, "BootBlock", "$boot_w", "$boot_t", "$boot_l", "-$boot_w / 2",
+              "$tail_end_y - $boot_t / 2", "$tail_end_z - $boot_l")
+    dress(doc, boot, "Fillet", "BootRound", blk, lambda e: along(e, Vector(0, 0, 1)), "$boot_fillet")
+
+    shell = doc.addObject("PartDesign::Body", "PlugShell")
+    zb = "$tail_end_z - $boot_l - $usbc_l"
+    box(shell, "ShellCore", "$usbc_w - $usbc_t", "$usbc_t", "$usbc_l", "-($usbc_w - $usbc_t) / 2",
+        "$tail_end_y - $usbc_t / 2", zb)
+    for sx, tag in (("-", "L"), ("", "R")):
+        cyl(shell, f"ShellEnd{tag}", "$usbc_t / 2", "$usbc_l", f"{sx}($usbc_w - $usbc_t) / 2",
+            "$tail_end_y", zb)
+    box(shell, "ShellOpening", "$usbc_w - 1.2 mm", "$usbc_t - 1.2 mm", "$usbc_l",
+        "-($usbc_w - 1.2 mm) / 2", "$tail_end_y - ($usbc_t - 1.2 mm) / 2", f"{zb} - 1 mm", sub=True)
+    return [bd, chain, boot, shell], link
+
+
+def build(doc):
+    make_params(doc)
+    doc.recompute()
+    printed = [build_shell(doc), build_cover(doc), build_face(doc), build_rim(doc),
+               build_ear(doc, -1, "L"), build_ear(doc, 1, "R")]
+    tracks = []
+    for s, tag in ((-1, "L"), (1, "R")):
+        tracks += [build_track(doc, s, tag), build_wheel(doc, s, tag, "Rear"), build_wheel(doc, s, tag, "Front")]
+    tail, link = build_tail(doc)
+    refs = build_refs(doc) + [build_motor(doc, -1, "L"), build_motor(doc, 1, "R"),
+                              build_servo(doc, -1, "L"), build_servo(doc, 1, "R")]
+    # check.FCMacro checks the members of these four groups; Construction holds sources only.
+    groups = (("Printed", printed), ("Tracks", tracks), ("TailParts", tail), ("Reference_not_printed", refs),
+              ("Construction", [link]))
+    for name, members in groups:
+        g = doc.addObject("App::DocumentObjectGroup", name)
+        for m in members:
+            g.addObject(m)
+    return doc.recompute()
+
+
+def main():
+    out_dir = os.environ.get("BITTY_OUT_DIR")
+    if not out_dir:
+        raise RuntimeError("set BITTY_OUT_DIR to the folder for bitty.FCStd (see the header)")
+    report = {"run_id": os.environ.get("BITTY_RUN_ID"), "freecad": App.Version()[:4], "ok": False}
+    path = os.path.join(out_dir, "bitty.FCStd")
+    if os.path.exists(path):
+        raise RuntimeError(f"refusing to overwrite {path}")
+    try:
+        doc = App.newDocument("Bitty")
+        report["recompute"] = build(doc)
+        report["errors"] = {o.Name: list(o.State) for o in doc.Objects
+                            if "Invalid" in o.State or "Error" in o.State}
+        # a broken model must not look like a finished one
+        if not report["errors"]:
+            doc.saveAs(path)
+            report["ok"] = True
+    except Exception:
+        report["exception"] = traceback.format_exc()
+    with open(os.path.join(out_dir, "build_report.json"), "w") as f:
+        json.dump(report, f, indent=1)
+    if not report["ok"]:
+        raise SystemExit(f"build failed, nothing saved; see {f.name}")
+
+
+main()

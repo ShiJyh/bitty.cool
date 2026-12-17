@@ -1,0 +1,67 @@
+# Fit checks for Bitty. After changing Params, recompute bitty.FCStd and run this
+# macro: open it with File > Open, then Macro > Execute macro. It reports:
+#   - every "chk_" clearance in Params that is negative,
+#   - objects that failed to recompute or whose shape is invalid,
+#   - every pair of parts that overlap, and inside a part made of several solids
+#     (the drag chain) every pair of those solids. Parts are the members of the Printed, Tracks,
+#     TailParts and Reference_not_printed groups (the display, motors, servos, battery and
+#     controller there are size envelopes). The Construction group is skipped.
+# Nominal geometry only: it says nothing about print tolerances or strength.
+
+import itertools
+
+import FreeCAD as App
+
+OVERLAP_TOL = 1e-4  # mm^3
+PART_GROUPS = ("Printed", "Tracks", "TailParts", "Reference_not_printed")
+
+
+def parts(doc):
+    return [o for g in PART_GROUPS for o in doc.getObject(g).Group]
+
+
+def run_checks(doc):
+    sheet = doc.getObject("Params")
+    clearances, problems = {}, []
+    for row in range(1, 500):
+        alias = sheet.getAlias(f"B{row}")
+        if alias and alias.startswith("chk_"):
+            v = sheet.get(alias)
+            v = float(getattr(v, "Value", v))
+            clearances[alias] = round(v, 4)
+            if v < 0:
+                problems.append(f"{alias} = {v:.3f} mm")
+    for o in doc.Objects:
+        if {"Invalid", "Error"} & set(o.State):
+            problems.append(f"{o.Name} failed to recompute")
+    objs = parts(doc)
+    for o in objs:
+        s = o.Shape
+        if s.isNull() or not s.isValid() or not s.Solids:
+            problems.append(f"{o.Label} has no valid solid")
+        elif o.TypeId == "PartDesign::Body" and len(s.Solids) != 1:
+            problems.append(f"{o.Label} is {len(s.Solids)} solids, expected 1")
+    overlaps = []
+    for o in objs:
+        for (i, a), (j, b) in itertools.combinations(enumerate(o.Shape.Solids), 2):
+            if a.BoundBox.intersect(b.BoundBox):
+                v = a.common(b).Volume
+                if v > OVERLAP_TOL:
+                    overlaps.append([f"{o.Label}[{i}]", f"{o.Label}[{j}]", round(v, 4)])
+                    problems.append(f"{o.Label} pieces {i} and {j} overlap by {v:.3f} mm^3")
+    for a, b in itertools.combinations(objs, 2):
+        if a.Shape.BoundBox.intersect(b.Shape.BoundBox):
+            v = a.Shape.common(b.Shape).Volume
+            if v > OVERLAP_TOL:
+                overlaps.append([a.Label, b.Label, round(v, 4)])
+                problems.append(f"{a.Label} overlaps {b.Label} by {v:.3f} mm^3")
+    return {"clearances": clearances, "overlaps": overlaps, "problems": problems}
+
+
+result = run_checks(App.ActiveDocument)
+for name, value in result["clearances"].items():
+    App.Console.PrintMessage(f"{name:20s} {value:8.3f} mm\n")
+if result["problems"]:
+    App.Console.PrintError("Bitty fit check FAILED:\n  " + "\n  ".join(result["problems"]) + "\n")
+else:
+    App.Console.PrintMessage("Bitty fit check passed.\n")

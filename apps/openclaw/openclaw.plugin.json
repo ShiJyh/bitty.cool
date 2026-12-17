@@ -1,0 +1,51 @@
+{
+  "id": "bitty",
+  "name": "Bitty",
+  "description": "OpenClaw's side of Bitty (bitty.cool): message the user's watch, propose instant voice commands, name the voices the watch heard, read its days and keep notes on them, and work with OpenChamber through Bitty's server. Runs the instant commands the user approved. Approving and secrets stay the user's: the server refuses them to this plugin.",
+  "version": "1.0.0",
+  "activation": {
+    "onStartup": true
+  },
+  "skills": ["skills"],
+  "contracts": {
+    "conversationAccess": ["read"],
+    "tools": [
+      "bitty_watch_message",
+      "bitty_propose_command",
+      "bitty_name_voice",
+      "bitty_days",
+      "bitty_day",
+      "bitty_day_note",
+      "openchamber_projects",
+      "openchamber_sessions",
+      "openchamber_read",
+      "openchamber_send",
+      "openchamber_start",
+      "openchamber_waiting",
+      "openchamber_answer"
+    ]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "serverUrl": {
+        "type": "string",
+        "description": "Bitty's https:// address, or http:// for a server on this machine."
+      },
+      "connectorTokenFile": {
+        "type": "string",
+        "description": "A file holding the token `bitty-server connector-token` prints."
+      },
+      "commandEnv": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "More environment variables the user's instant commands get."
+      },
+      "watchStyle": {
+        "type": "string",
+        "description": "How to answer in the watch's conversations; empty for nothing."
+      }
+    }
+  }
+}

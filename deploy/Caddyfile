@@ -1,0 +1,13 @@
+# HTTPS for Bitty on your own domain (the caddy profile): Caddy gets the
+# certificate from Let's Encrypt, so BITTY_DOMAIN must point at this machine
+# and ports 80 and 443 reach it.
+{$BITTY_DOMAIN} {
+	reverse_proxy 127.0.0.1:8650 {
+		# a run's events stream through as they come
+		flush_interval -1
+	}
+	request_body {
+		# a ten-minute recorded piece is about 2 MB
+		max_size 25MB
+	}
+}

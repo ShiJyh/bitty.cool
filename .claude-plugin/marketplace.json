@@ -1,0 +1,11 @@
+{
+  "name": "bitty",
+  "owner": { "name": "Bitty" },
+  "plugins": [
+    {
+      "name": "bitty-agent",
+      "source": "./apps/agent-hook",
+      "description": "Answer Claude Code from your watch while you're away from the computer, through your own Bitty server."
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "bitty-agent",
+  "description": "Answer Claude Code from your watch while you're away from the computer: tools to allow, questions, turns that ended. Needs a Bitty server and this computer's token (bitty-agent setup).",
+  "version": "1.0.0",
+  "author": { "name": "Bitty" },
+  "homepage": "https://bitty.cool",
+  "repository": "https://github.com/avilabss/bitty.cool",
+  "license": "MIT"
+}

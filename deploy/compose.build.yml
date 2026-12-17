@@ -1,0 +1,15 @@
+# Bitty's server and worker built from this checkout instead of the released
+# images, for working on them. Put COMPOSE_FILE=compose.yml:compose.build.yml
+# in .env, then run ./install.sh (or docker compose up -d --build).
+
+services:
+  server:
+    image: bitty-server:local
+    build:
+      context: ..
+      dockerfile: apps/server/Dockerfile
+
+  worker:
+    image: bitty-worker:local
+    build:
+      context: ../apps/worker

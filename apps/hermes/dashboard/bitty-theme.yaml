@@ -1,0 +1,42 @@
+# Bitty's look for Hermes's dashboard, written by bitty-face-palette from
+# bitty.cool's packages/face (tokens.py): change it there, never here.
+# Copy it to ~/.hermes/dashboard-themes/ and choose Bitty among the themes.
+name: bitty
+label: Bitty
+description: "Her violet glass: ink, violet, and her LEDs' cyan"
+palette:
+  background: "#07041a"
+  midground: "#f3ecff"
+  foreground:
+    hex: "#ffffff"
+    alpha: 0
+  warmGlow: "rgba(139, 92, 246, 0.22)"
+  noiseOpacity: 0
+typography:
+  fontSans: "'Atkinson Hyperlegible Next Variable', 'Atkinson Hyperlegible Next', system-ui, sans-serif"
+  fontDisplay: "'Pixelify Sans Variable', 'Pixelify Sans', 'Atkinson Hyperlegible Next Variable', 'Atkinson Hyperlegible Next', system-ui, sans-serif"
+  fontMono: "'Geist Mono', ui-monospace, monospace"
+  fontUrl: "https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@200..800&family=Pixelify+Sans:wght@400..700&family=Geist+Mono:wght@400;600&display=swap"
+layout:
+  radius: "0.625rem"
+colorOverrides:
+  card: "color-mix(in oklab, #2a1670 24%, #07041a)"
+  cardForeground: "#f3ecff"
+  popover: "color-mix(in oklab, #2a1670 40%, #07041a)"
+  popoverForeground: "#f3ecff"
+  primary: "#b79cff"
+  primaryForeground: "#07041a"
+  secondary: "color-mix(in oklab, #2a1670 55%, #07041a)"
+  secondaryForeground: "#f3ecff"
+  muted: "color-mix(in oklab, #2a1670 35%, #07041a)"
+  mutedForeground: "color-mix(in oklab, #d9d0fb 68%, #07041a)"
+  accent: "color-mix(in oklab, #2a1670 60%, #07041a)"
+  accentForeground: "#f3ecff"
+  destructive: "oklch(0.72 0.17 15)"
+  border: "color-mix(in oklab, #b79cff 16%, transparent)"
+  input: "color-mix(in oklab, #b79cff 20%, transparent)"
+  ring: "#9b6cf2"
+# the light on her glass, on the dashboard's page (v0.23's class for it;
+# renamed, the page is plain ink)
+customCSS: |
+  .bg-background-base { background-image: radial-gradient(60rem 30rem at 0% -10%, color-mix(in oklab, #8b5cf6 22%, transparent), transparent 70%), radial-gradient(50rem 30rem at 100% 110%, color-mix(in oklab, #7c3aed 18%, transparent), transparent 70%); background-attachment: fixed; }

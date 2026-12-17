@@ -1,0 +1,5 @@
+node_modules/
+dist/
+# built from apps/hermes/skills (scripts/skills.mjs)
+skills/
+*.tgz

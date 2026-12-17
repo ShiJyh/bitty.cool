@@ -1,0 +1,31 @@
+[project]
+name = "bitty-panel"
+version = "0.1.0"
+description = "Bitty's desk panel: decides what a small pixel display shows and draws it"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "bitty-face",
+    "bleak>=0.22.3",
+    "idotmatrix-api-client>=1.1.0",
+    "pillow>=12.2.0",
+]
+
+[project.scripts]
+bitty-panel = "bitty_panel.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11.8,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "bitty_panel"
+
+[tool.uv.sources]
+bitty-face = { path = "../../packages/face", editable = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+]

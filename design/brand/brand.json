@@ -1,0 +1,19 @@
+{
+  "version": "6165ff38fbb9",
+  "colours": {
+    "ink": "#07041a",
+    "violet-100": "#f3ecff",
+    "violet-200": "#d9d0fb",
+    "violet-300": "#b79cff",
+    "violet-400": "#9b6cf2",
+    "violet-500": "#8b5cf6",
+    "violet-600": "#7c3aed",
+    "violet-800": "#2a1670",
+    "cyan-100": "#e8fbff",
+    "cyan-200": "#c3f5fb",
+    "glow-blue": "#3f6dff",
+    "pink-200": "#ffaacd",
+    "pink-400": "#ff5f96",
+    "pink-600": "#ff2878"
+  }
+}

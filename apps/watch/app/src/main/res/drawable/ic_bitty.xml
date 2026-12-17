@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bitty, small and one-colour, for notifications, the ongoing-activity chip
+     and complications: her eyes and brows, from the face tokens in packages/face -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4.44,9.03h2.07a1.76,1.76 0,0 1,1.76 1.76v6.81a1.76,1.76 0,0 1,-1.76 1.76h-2.07a1.76,1.76 0,0 1,-1.76 -1.76v-6.81a1.76,1.76 0,0 1,1.76 -1.76zM17.68,9.03h2.07a1.76,1.76 0,0 1,1.76 1.76v6.81a1.76,1.76 0,0 1,-1.76 1.76h-2.07a1.76,1.76 0,0 1,-1.76 -1.76v-6.81a1.76,1.76 0,0 1,1.76 -1.76z" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M1.5,7.58L8.08,7.58M16.0,7.5L22.5,5.13" />
+</vector>

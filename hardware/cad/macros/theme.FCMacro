@@ -1,0 +1,92 @@
+# Colours Bitty in the neon theme of the face tokens (packages/face) and hides construction
+# geometry, then points the camera at the whole model. Run it in the FreeCAD GUI on an open bitty.FCStd (File > Open this macro,
+# then Macro > Execute macro), then save. Colours and visibility live in the GUI part
+# of the file, so a headless build has neither until this has run.
+
+import os
+import sys
+
+import FreeCAD as App
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "packages", "face", "src"))
+from bitty_face import tokens as F  # noqa: E402  (no dependencies)
+
+# Part colours (sRGB hex, transparency %): the face's palette, and a few of the body's own.
+BODY, TRACK, AMBER = "#1d1340", "#110b24", "#f5a524"
+THEME = {
+    "Shell": (BODY, 0), "BackCover": (BODY, 0),
+    "FacePlate": (F.INK, 70), "RimRing": (BODY, 0),
+    "EarL": (AMBER, 0), "EarR": (AMBER, 0),
+    "TrackL": (TRACK, 0), "TrackR": (TRACK, 0),
+    "SprocketL": (F.VIOLET_400, 0), "SprocketR": (F.VIOLET_400, 0), "IdlerL": (F.VIOLET_400, 0), "IdlerR": (F.VIOLET_400, 0),
+    "Tail": (F.INK, 0), "TailLink": (F.VIOLET_300, 0), "PlugBoot": (F.VIOLET_300, 0), "PlugShell": (F.VIOLET_200, 0),
+    "Display": (F.INK, 0),  # the screen's glass
+}
+ART_COLOURS = {"eye": F.CYAN_200, "brow": F.BROW_RIGHT[0]}
+
+
+def rgb(h):
+    return tuple(int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+
+def apply_theme(doc):
+    """Colour the parts, colour the screen art by feature, hide construction geometry."""
+    for o in doc.Objects:
+        if o.TypeId == "Sketcher::SketchObject" or o.Name == "TailLink":
+            o.ViewObject.Visibility = False
+    for g in ("Printed", "Tracks", "TailParts", "Reference_not_printed"):
+        for o in doc.getObject(g).Group:
+            o.ViewObject.Visibility = True
+    # A body draws only its visible features; a headless build leaves them all hidden.
+    for o in doc.Objects:
+        if o.TypeId == "PartDesign::Body":
+            o.Tip.ViewObject.Visibility = True
+    # TailChain is a link array and shows TailLink's colour.
+    for name, (colour, transparency) in THEME.items():
+        vo = doc.getObject(name).ViewObject
+        vo.ShapeColor = rgb(colour)
+        vo.Transparency = transparency
+    sh = doc.getObject("Params")
+    k = sh.art_k.Value
+    art_y = -sh.body_d.Value / 2 + sh.face_t.Value
+    eye_top = sh.face_z.Value + (450 - sh.icon_eye_y) * k
+    disp = doc.getObject("Display")
+    colours = []
+    for f in disp.Shape.Faces:
+        c = f.CenterOfMass
+        kind = None
+        if abs(f.normalAt(0, 0).y + 1) < 1e-6 and abs(c.y - art_y) < 1e-6:
+            kind = "eye" if c.z < eye_top else "brow"
+        colours.append(rgb(ART_COLOURS[kind] if kind else THEME["Display"][0]) + (1.0,))  # 4th = alpha
+    disp.ViewObject.DiffuseColor = colours
+
+
+def frame_view(doc):
+    """Isometric camera fitted to the parts, set explicitly so it is saved with the file
+    (viewIsometric and fitAll need a real window)."""
+    import FreeCADGui as Gui
+    from pivy import coin
+
+    view = Gui.getDocument(doc.Name).ActiveView
+    box = App.BoundBox()
+    for g in ("Printed", "Tracks", "TailParts"):
+        for o in doc.getObject(g).Group:
+            box.add(o.Shape.BoundBox)
+    cam = view.getCameraNode()
+    if not isinstance(cam, coin.SoOrthographicCamera):
+        view.setCameraType("Orthographic")
+        cam = view.getCameraNode()
+    cam.orientation.setValue(coin.SbRotation(0.424708, 0.17592, 0.339851, 0.820473))  # FreeCAD's isometric
+    d = cam.orientation.getValue().multVec(coin.SbVec3f(0, 0, -1))
+    c = box.Center
+    dist = 2 * box.DiagonalLength
+    cam.position.setValue(c.x - d[0] * dist, c.y - d[1] * dist, c.z - d[2] * dist)
+    cam.focalDistance.setValue(dist)
+    cam.height.setValue(1.1 * box.DiagonalLength)
+
+
+apply_theme(App.ActiveDocument)
+if App.GuiUp:
+    frame_view(App.ActiveDocument)
+
+

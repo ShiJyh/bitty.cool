@@ -1,0 +1,75 @@
+{
+  "size": 32,
+  "round": true,
+  "columns": 16,
+  "frameMs": 50,
+  "moods": {
+    "idle": {
+      "sheet": "idle.png",
+      "frames": 120
+    },
+    "happy": {
+      "sheet": "happy.png",
+      "frames": 120
+    },
+    "sleepy": {
+      "sheet": "sleepy.png",
+      "frames": 120
+    },
+    "surprised": {
+      "sheet": "surprised.png",
+      "frames": 120
+    },
+    "love": {
+      "sheet": "love.png",
+      "frames": 120
+    },
+    "listening": {
+      "sheet": "listening.png",
+      "frames": 120
+    },
+    "thinking": {
+      "sheet": "thinking.png",
+      "frames": 120
+    },
+    "speaking": {
+      "sheet": "speaking.png",
+      "frames": 120
+    },
+    "asking": {
+      "sheet": "asking.png",
+      "frames": 120
+    },
+    "offline": {
+      "sheet": "offline.png",
+      "frames": 120
+    }
+  },
+  "clock": {
+    "frames": 80,
+    "eyesShut": 52,
+    "digitsOpen": 56,
+    "digitsShut": 60,
+    "digitsMs": 6000,
+    "colonMs": 500,
+    "night": {
+      "from": 23,
+      "until": 7,
+      "brightness": 0.55
+    },
+    "faces": {
+      "idle": {
+        "start": 0
+      },
+      "sleepy": {
+        "start": 80
+      },
+      "surprised": {
+        "start": 160
+      }
+    },
+    "digits": 240,
+    "colon": 600,
+    "sheet": "clock.png"
+  }
+}

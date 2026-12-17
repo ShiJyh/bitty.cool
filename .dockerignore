@@ -1,0 +1,15 @@
+**/node_modules
+**/.svelte-kit
+**/build
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.gradle
+apps/watch
+hardware
+# Bitty's look and her icons only
+design/*
+!design/brand
+!design/icons
+**/*.FCStd

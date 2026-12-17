@@ -1,0 +1,10 @@
+{
+  "name": "bitty",
+  "label": "Bitty",
+  "description": "Bitty's console: what waits for you, voices, days, listening, commands and settings.",
+  "icon": "Zap",
+  "version": "1.0.0",
+  "tab": { "path": "/bitty", "position": "end" },
+  "entry": "dist/index.js",
+  "api": "plugin_api.py"
+}
