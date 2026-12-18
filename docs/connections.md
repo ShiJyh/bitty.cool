@@ -193,7 +193,7 @@ for a GPU elsewhere, run it there:
 mkdir -p bitty-worker && cp <the server's deploy/data/worker/token> bitty-worker/token
 docker run -d --name bitty-worker --restart unless-stopped --gpus all \
   -p <its-private-address>:8660:8660 -v "$PWD/bitty-worker:/data" \
-  ghcr.io/avilabss/bitty-worker:1.0.0      # the server's release
+  ghcr.io/avilabss/bitty-worker:1.0.1      # the server's release
 ```
 
 `<its-private-address>` is the GPU machine's address on your home network or
@@ -252,7 +252,7 @@ computer. While you're at the computer nothing changes: the terminal asks.
 2. On the computer (Linux or macOS, with Python 3.9 or newer):
 
    ```sh
-   curl -fsSLo ~/.local/bin/bitty-agent https://raw.githubusercontent.com/avilabss/bitty.cool/v1.0.0/apps/agent-hook/bitty-agent
+   curl -fsSLo ~/.local/bin/bitty-agent https://raw.githubusercontent.com/avilabss/bitty.cool/v1.0.1/apps/agent-hook/bitty-agent
    chmod +x ~/.local/bin/bitty-agent
    bitty-agent setup https://bitty.example.org
    ```

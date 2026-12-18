@@ -1,6 +1,6 @@
 [project]
 name = "bitty-server"
-version = "1.0.0"
+version = "1.0.1"
 description = "Bitty's server: the hub her watches and console talk to, and what's connected to her"
 readme = "README.md"
 requires-python = ">=3.12"

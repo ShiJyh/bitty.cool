@@ -15,7 +15,7 @@
 
 	// where the hook is published: the release the watch app comes from
 	const HOOK =
-		'https://raw.githubusercontent.com/avilabss/bitty.cool/v1.0.0/apps/agent-hook/bitty-agent';
+		'https://raw.githubusercontent.com/avilabss/bitty.cool/v1.0.1/apps/agent-hook/bitty-agent';
 	const REPOSITORY = 'avilabss/bitty.cool';
 
 	let computers = $state<Computers | null>(null);

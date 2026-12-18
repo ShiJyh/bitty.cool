@@ -74,7 +74,7 @@ from bitty_server.worker import Worker
 
 log = logging.getLogger("bitty-server")
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 # what the watch and this server say to each other: a watch app speaks one of
 # these, or asks its user to update
 PROTOCOLS = [1]

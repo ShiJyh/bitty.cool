@@ -19,8 +19,8 @@ android {
         applicationId = "cool.bitty.watch"
         minSdk = 34 // Wear OS 5
         targetSdk = 36
-        versionCode = 100
-        versionName = "1.0.0"
+        versionCode = 101
+        versionName = "1.0.1"
         // watches are ARM; the wake words' native libraries come for every ABI otherwise
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }

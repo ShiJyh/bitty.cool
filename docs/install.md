@@ -38,10 +38,10 @@ It takes about half an hour, most of it on the watch.
 
 On the machine, check out the latest release (its tag is on the
 [releases page](https://github.com/avilabss/bitty.cool/releases/latest);
-`v1.0.0` here):
+`v1.0.1` here):
 
 ```sh
-git clone --branch v1.0.0 https://github.com/avilabss/bitty.cool.git
+git clone --branch v1.0.1 https://github.com/avilabss/bitty.cool.git
 cd bitty.cool/deploy
 ```
 

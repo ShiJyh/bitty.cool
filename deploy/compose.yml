@@ -34,7 +34,7 @@ services:
       retries: 10
 
   server:
-    image: ghcr.io/avilabss/bitty-server:${BITTY_VERSION:-1.0.0}
+    image: ghcr.io/avilabss/bitty-server:${BITTY_VERSION:-1.0.1}
     restart: unless-stopped
     # the host's network: Wake-on-LAN reaches the home network, and so do
     # Hermes, OpenChamber and Home Assistant on their usual addresses
@@ -55,7 +55,7 @@ services:
 
   worker:
     profiles: [worker]
-    image: ghcr.io/avilabss/bitty-worker:${BITTY_VERSION:-1.0.0}
+    image: ghcr.io/avilabss/bitty-worker:${BITTY_VERSION:-1.0.1}
     restart: unless-stopped
     environment:
       BITTY_WORKER_TOKEN_FILE: /data/token
