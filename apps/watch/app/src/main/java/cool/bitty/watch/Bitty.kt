@@ -953,6 +953,10 @@ class Bitty(private val app: Application) {
             Log.w(TAG, "couldn't ask home what the agents wait on", e)
             return
         }
+        // something waits, but the watch last heard no agent was connected (a
+        // computer connected on the console since): what's connected is asked
+        // again, so the Agents page shows now rather than at the next opening
+        if (chamber.waiting.value.items.isNotEmpty() && !state.value.connected.agents) refreshHello()
         withContext(Dispatchers.Main) {
             // with its page off, none of OpenChamber's items reach the user here
             val on = Pages.chamberOn(state.value.pages)
