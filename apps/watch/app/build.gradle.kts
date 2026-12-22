@@ -12,17 +12,19 @@ plugins {
 }
 
 val watch6Test = providers.gradleProperty("bittyWatch6Test").map { it.toBoolean() }.orElse(false)
+val watch6Cn = providers.gradleProperty("bittyWatch6Cn").map { it.toBoolean() }.orElse(false)
 
 android {
     namespace = "cool.bitty.watch"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = if (watch6Test.get()) "cool.bitty.watch.watch6test" else "cool.bitty.watch"
+        applicationId = if (watch6Cn.get()) "cool.bitty.watch.watch6cn" else if (watch6Test.get()) "cool.bitty.watch.watch6test" else "cool.bitty.watch"
         minSdk = 34 // Wear OS 5
         targetSdk = 36
         versionCode = 101
         versionName = "1.0.1"
+        if (watch6Cn.get()) { versionCode = 102; versionName = "1.0.1-cn.1" }
         // watches are ARM; the wake words' native libraries come for every ABI otherwise
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }

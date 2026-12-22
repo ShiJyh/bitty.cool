@@ -74,7 +74,7 @@ class Saying {
 
     private companion object {
         /** the end of a sentence: . ! ? or another script's full stop (the danda), then a space */
-        val SENTENCE_END = Regex("""[.!?।](?=\s)""")
+        val SENTENCE_END = Regex("""[.!?।](?=\s)|[。！？]""")
     }
 }
 

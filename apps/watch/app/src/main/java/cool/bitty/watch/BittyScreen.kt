@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -159,7 +160,7 @@ fun BittyScreen(
                         cancel = { back() },
                     )
                     opened == Opened.Typing -> TypeIn(
-                        "Ask Bitty",
+                        stringResource(R.string.ui_ask_bitty),
                         "",
                         done = {
                             close()
@@ -184,9 +185,9 @@ fun BittyScreen(
                     opened == Opened.Pages -> PagesSettings(bitty, talk)
                     opened == Opened.Connection -> ConnectionSettings(bitty, talk, ::open)
                     opened == Opened.Notices -> Notices()
-                    opened == Opened.Voice -> VoicePicker("English voice", talk.voice, load = { bitty.voices() }, onPick = bitty::setVoice)
+                    opened == Opened.Voice -> VoicePicker(stringResource(R.string.ui_english_voice), talk.voice, load = { bitty.voices() }, onPick = bitty::setVoice)
                     opened == Opened.WorkerVoice -> WorkerVoicePicker(
-                        "English voice", talk.workerVoice, load = { bitty.workerVoices() }, onPick = bitty::setWorkerVoice,
+                        stringResource(R.string.ui_english_voice), talk.workerVoice, load = { bitty.workerVoices() }, onPick = bitty::setWorkerVoice,
                     )
                     // a second language's voices, while there is one (the console may take it away)
                     opened == Opened.VoiceSecond || opened == Opened.WorkerVoiceSecond -> {
@@ -194,10 +195,10 @@ fun BittyScreen(
                         when {
                             second == null -> LaunchedEffect(Unit) { back() }
                             opened == Opened.VoiceSecond -> VoicePicker(
-                                "${second.name} voice", talk.voiceSecond, load = { bitty.voices(second.code) }, onPick = bitty::setVoiceSecond,
+                                stringResource(R.string.ui_language_voice, localizedLanguageName(second)), talk.voiceSecond, load = { bitty.voices(second.code) }, onPick = bitty::setVoiceSecond,
                             )
                             else -> WorkerVoicePicker(
-                                "${second.name} voice",
+                                stringResource(R.string.ui_language_voice, localizedLanguageName(second)),
                                 talk.workerVoiceSecond ?: second.workerVoice,
                                 load = { bitty.workerVoices(second.code) },
                                 onPick = bitty::setWorkerVoiceSecond,
@@ -275,17 +276,18 @@ private fun FacePage(talk: Talk, face: Face?, waiting: Int, onTap: () -> Unit) {
     fun rest(mood: Mood?) = if (mood == Mood.Idle) (if (talk.paused) Mood.Sleepy else resting) else mood
     val mood = if (asking) Mood.Asking else rest(talk.mood)!!
     val caption = when {
-        asking -> "Agents: $waiting waiting →"
+        asking -> stringResource(R.string.ui_agents_waiting, waiting)
         // until it's updated, every question would fail: said where it's seen
-        talk.caption.isEmpty() && talk.outdated && !talk.busy -> "Update me: too old for your Bitty"
+        talk.caption.isEmpty() && talk.outdated && !talk.busy -> stringResource(R.string.ui_update_face)
         else -> talk.caption
     }
+    val description = stringResource(R.string.ui_face_state, doing(mood))
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
             // her face is a picture: TalkBack says what she's doing and what a tap does
-            .semantics { contentDescription = "Bitty, ${doing(mood)}" }
-            .clickable(interactionSource = null, indication = null, onClickLabel = if (talk.busy) "stop" else "talk", onClick = onTap),
+            .semantics { contentDescription = description }
+            .clickable(interactionSource = null, indication = null, onClickLabel = if (talk.busy) stringResource(R.string.ui_stop) else stringResource(R.string.ui_talk), onClick = onTap),
     ) {
         face?.let { FaceView(it, mood, Modifier.fillMaxSize(), then = if (asking) null else rest(talk.then)) }
         if (caption.isNotEmpty()) {
@@ -310,16 +312,17 @@ private fun FacePage(talk: Talk, face: Face?, waiting: Int, onTap: () -> Unit) {
 }
 
 /** What her face shows she's doing, in words. */
+@Composable
 private fun doing(mood: Mood): String = when (mood) {
-    Mood.Listening -> "listening"
-    Mood.Thinking -> "thinking"
-    Mood.Speaking -> "speaking"
-    Mood.Asking -> "asking for you"
-    Mood.Offline -> "can't reach home"
-    Mood.Surprised -> "surprised"
-    Mood.Sleepy -> "sleepy"
-    Mood.Happy, Mood.Love -> "happy"
-    Mood.Idle -> "resting"
+    Mood.Listening -> stringResource(R.string.ui_listening)
+    Mood.Thinking -> stringResource(R.string.ui_thinking)
+    Mood.Speaking -> stringResource(R.string.ui_speaking)
+    Mood.Asking -> stringResource(R.string.ui_asking)
+    Mood.Offline -> stringResource(R.string.ui_offline)
+    Mood.Surprised -> stringResource(R.string.ui_surprised)
+    Mood.Sleepy -> stringResource(R.string.ui_sleepy)
+    Mood.Happy, Mood.Love -> stringResource(R.string.ui_happy)
+    Mood.Idle -> stringResource(R.string.ui_resting)
 }
 
 @Composable
@@ -340,10 +343,10 @@ private fun ChatPage(talk: Talk, onTalk: () -> Unit, onType: () -> Unit) {
         edgeButton = {
             Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FilledIconButton(onClick = onTalk, enabled = !talk.busy, modifier = Modifier.size(52.dp)) {
-                    Icon(painterResource(R.drawable.ic_mic), contentDescription = "Talk")
+                    Icon(painterResource(R.drawable.ic_mic), contentDescription = stringResource(R.string.ui_talk_button))
                 }
                 FilledTonalIconButton(onClick = onType, enabled = !talk.busy, modifier = Modifier.size(52.dp)) {
-                    Icon(painterResource(R.drawable.ic_keyboard), contentDescription = "Type")
+                    Icon(painterResource(R.drawable.ic_keyboard), contentDescription = stringResource(R.string.ui_type_button))
                 }
             }
         },
@@ -354,9 +357,9 @@ private fun ChatPage(talk: Talk, onTalk: () -> Unit, onType: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
             rotaryScrollableBehavior = compatibleRotaryBehavior(list),
         ) {
-            item { ListHeader { Text("Chat") } }
+            item { ListHeader { Text(stringResource(R.string.ui_chat)) } }
             if (lines.isEmpty()) {
-                item { Text("Nothing said yet.", color = Faint, textAlign = TextAlign.Center) }
+                item { Text(stringResource(R.string.ui_empty_chat), color = Faint, textAlign = TextAlign.Center) }
             }
             items(lines.size) { index -> Bubble(lines[index]) }
         }
@@ -365,12 +368,13 @@ private fun ChatPage(talk: Talk, onTalk: () -> Unit, onType: () -> Unit) {
 
 @Composable
 private fun Bubble(line: Line) {
+    val description = stringResource(R.string.ui_chat_line, if (line.mine) stringResource(R.string.ui_you) else "Bitty", line.text)
     Box(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             // who said it is only its side and colour on screen
-            .clearAndSetSemantics { contentDescription = "${if (line.mine) "You" else "Bitty"}: ${line.text}" },
+            .clearAndSetSemantics { contentDescription = description },
         contentAlignment = if (line.mine) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Text(

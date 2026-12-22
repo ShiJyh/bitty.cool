@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -111,7 +112,7 @@ fun TypeIn(
                     lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
                 )
             }
-            Button(onClick = finish, label = { Text("Done") })
+            Button(onClick = finish, label = { Text(stringResource(R.string.ui_done)) })
         }
     }
 }

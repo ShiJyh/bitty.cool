@@ -4,6 +4,7 @@ import android.speech.tts.Voice
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,8 +42,8 @@ fun VoicePicker(title: String, current: String?, load: suspend () -> List<Voice>
             item { ListHeader { Text(title) } }
             val offered = voices
             when {
-                offered == null -> item { Hint("Starting the voices…") }
-                offered.isEmpty() -> item { Hint("This watch has no network voices for it; she speaks with its own.") }
+                offered == null -> item { Hint(stringResource(R.string.ui_starting_voices)) }
+                offered.isEmpty() -> item { Hint(stringResource(R.string.ui_no_network_voices)) }
                 else -> {
                     val named = labels(offered)
                     offered.forEachIndexed { index, voice ->
@@ -88,8 +89,8 @@ fun WorkerVoicePicker(
             item { ListHeader { Text(title) } }
             val offered = voices
             when {
-                offered == null -> item { Hint("Asking the worker…") }
-                offered.isEmpty() -> item { Hint("The worker doesn't answer; she speaks with the watch's voice meanwhile.") }
+                offered == null -> item { Hint(stringResource(R.string.ui_asking_worker)) }
+                offered.isEmpty() -> item { Hint(stringResource(R.string.ui_worker_voice_error)) }
                 else -> offered.forEachIndexed { index, (id, name, about) ->
                     item(key = id) {
                         RadioButton(

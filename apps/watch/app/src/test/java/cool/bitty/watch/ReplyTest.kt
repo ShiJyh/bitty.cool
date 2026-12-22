@@ -64,4 +64,11 @@ class ReplyTest {
         assertEquals("English (Nigeria)", voiceLabel("en-ng-x-tfn-network"))
         assertEquals("Spanish (United States)", voiceLabel("es-us-x-esd-network"))
     }
+    @Test
+    fun `Chinese punctuation streams without whitespace`() {
+        val saying = Saying()
+        assertEquals("你好。", saying.add("你好。"))
+        assertEquals("天气好吗？", saying.add("天气好吗？"))
+        assertEquals("我在这里！", saying.add("我在这里！"))
+    }
 }

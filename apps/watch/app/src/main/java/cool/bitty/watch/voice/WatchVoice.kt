@@ -72,15 +72,20 @@ class WatchVoice(
         started.also { engine = it }
     }
 
-    private fun useVoice(tts: TextToSpeech, spoken: Spoken) {
+    private fun useVoice(tts: TextToSpeech, spoken: Spoken): Boolean {
         val voices = tts.voices.orEmpty()
         // a reply in the second language (or mixed with English) is said by
         // its voice, which says the English in it as its speakers do
         val other = spoken.second?.let { voiceFor(voices, it.code, spoken.watchVoice) }
-        val best = other ?: bestVoice(voices, english(spoken.watchVoice)) ?: return
-        if (tts.voice?.name == best.name) return
-        tts.voice = best
-        Log.i(TAG, "speaking as ${best.name}")
+        if (spoken.second?.code == "zh" && other == null) {
+            // No Chinese voice: ask the vendor engine for Mandarin, not an English fallback.
+            return tts.setLanguage(Locale.SIMPLIFIED_CHINESE) >= TextToSpeech.LANG_AVAILABLE
+        }
+        val best = other ?: bestVoice(voices, english(spoken.watchVoice)) ?: return false
+        if (tts.voice?.name == best.name) return true
+        val changed = tts.setVoice(best) == TextToSpeech.SUCCESS
+        if (changed) Log.i(TAG, "speaking as ${best.name}")
+        return changed
     }
 
     /** Starts the engine ahead of speaking, so the first words aren't kept
@@ -116,7 +121,7 @@ class WatchVoice(
                 drop(engine) // tried afresh next time
                 return false
             }
-            useVoice(engine.tts, spoken)
+            if (!useVoice(engine.tts, spoken)) return false
             return focus.holding { speak(engine, parts) }
         } finally {
             // a say that was cut short may end after the next one began
@@ -223,8 +228,11 @@ internal fun bestVoice(voices: Collection<TtsVoice>, chosen: String?): TtsVoice?
 /** A second language's voices offered in Settings: its network ones, at
  * most [PER_ACCENT] for each country it's spoken in, as for English. */
 internal fun offeredIn(voices: Collection<TtsVoice>, language: String): List<TtsVoice> =
-    voices.filter { it.isNetworkConnectionRequired && it.locale.language == language }
-        .groupBy { it.locale.country }.values.flatMap { it.sortedBy { voice -> voice.name }.take(PER_ACCENT) }
+    voices.filter { (it.isNetworkConnectionRequired || language == "zh") && it.locale.language == language && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features }
+        .groupBy { it.locale.country }.values.flatMap { group ->
+            if (language == "zh") group.sortedWith(compareBy<TtsVoice> { it.isNetworkConnectionRequired }.thenByDescending { it.quality }).take(PER_ACCENT)
+            else group.sortedBy { it.name }.take(PER_ACCENT)
+        }
 
 /** The voice for a reply in `language`: the one picked while it's there;
  * else the first offered; else any of it that works. */

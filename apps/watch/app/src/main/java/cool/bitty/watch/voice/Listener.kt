@@ -3,6 +3,10 @@ package cool.bitty.watch.voice
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.withTimeoutOrNull
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -21,6 +25,11 @@ sealed interface Heard {
     data object Nothing : Heard
 
     data class Failed(val error: Int) : Heard
+
+    companion object {
+        const val SERVER_UNAVAILABLE = -100
+        const val NO_RECOGNIZER = -101
+    }
 }
 
 /** What Bitty hears with: the watch's own recognizer ([Listener]) or the worker
@@ -42,7 +51,12 @@ interface Ears {
 /** The watch's own speech recognition, in English and the user's second
  * language ([listen]). Use it from the main thread. */
 class Listener(private val context: Context, private val second: () -> Language? = { null }) : Ears {
-    override val available: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context)
+    override val available: Boolean get() = try {
+        SpeechRecognizer.isRecognitionAvailable(context) || SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+    } catch (e: RuntimeException) {
+        Log.w(TAG, "cannot query speech recognition service", e)
+        false
+    }
 
     private var recognizer: SpeechRecognizer? = null
 
@@ -58,29 +72,52 @@ class Listener(private val context: Context, private val second: () -> Language?
      * it. A recognizer without the language listens in the watch's own.
      */
     override suspend fun listen(onPartial: (String) -> Unit): Heard {
-        val heard = listen(english = true, onPartial)
+        if (!available) return Heard.Failed(Heard.NO_RECOGNIZER)
+        val heard = withTimeoutOrNull(25_000L) { listen(english = true, onPartial) }
+            ?: Heard.Failed(SpeechRecognizer.ERROR_NETWORK_TIMEOUT)
         val noLanguage = heard is Heard.Failed && heard.error in setOf(
             SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
             SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
         )
-        return if (noLanguage) listen(english = false, onPartial) else heard
+        return if (noLanguage && second()?.code != "zh") {
+            withTimeoutOrNull(25_000L) { listen(english = false, onPartial) }
+                ?: Heard.Failed(SpeechRecognizer.ERROR_NETWORK_TIMEOUT)
+        } else heard
     }
 
     private suspend fun listen(english: Boolean, onPartial: (String) -> Unit): Heard = suspendCancellableCoroutine { continuation ->
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(context).also { recognizer = it }
+        val recognizer = try {
+            // Prefer the vendor's on-device recognizer for Mandarin when present.
+            if (second()?.code == "zh" && SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            else if (SpeechRecognizer.isRecognitionAvailable(context))
+                SpeechRecognizer.createSpeechRecognizer(context)
+            else SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "cannot create speech recognizer", e)
+            continuation.resume(Heard.Failed(Heard.NO_RECOGNIZER))
+            return@suspendCancellableCoroutine
+        }
+        this.recognizer = recognizer
         speaking = false
+        val finished = AtomicBoolean(false)
         fun finish(heard: Heard) {
-            if (continuation.isActive) continuation.resume(heard)
-            recognizer.destroy()
-            if (this.recognizer === recognizer) this.recognizer = null
+            if (!finished.compareAndSet(false, true)) return
+            fun clean() {
+                runCatching { recognizer.destroy() }
+                if (this.recognizer === recognizer) this.recognizer = null
+                if (continuation.isActive) continuation.resume(heard)
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) clean() else Handler(Looper.getMainLooper()).post { clean() }
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         val other = second()
-        if (english) intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (other?.code == "hi") other.listenAs else englishTag())
-        if (other != null && other.code != "hi") {
+        if (english) intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (other?.code in setOf("hi", "zh")) other!!.listenAs else englishTag())
+        // Chinese ROM recognizers often do not implement Google's mixed-language extras.
+        if (other != null && other.code !in setOf("hi", "zh")) {
             intent.putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, arrayListOf(englishTag(), other.listenAs))
                 .putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
@@ -129,12 +166,17 @@ class Listener(private val context: Context, private val second: () -> Language?
                 detected = results.getString(SpeechRecognizer.DETECTED_LANGUAGE)
             }
         })
-        recognizer.startListening(intent)
         continuation.invokeOnCancellation { finish(Heard.Nothing) }
+        try {
+            if (continuation.isActive) recognizer.startListening(intent)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "cannot start speech recognizer", e)
+            finish(Heard.Failed(SpeechRecognizer.ERROR_CLIENT))
+        }
     }
 
     override fun stop() {
-        recognizer?.stopListening()
+        runCatching { recognizer?.stopListening() }.onFailure { Log.w(TAG, "cannot stop recognizer", it) }
     }
 
     private fun best(results: Bundle): String? =

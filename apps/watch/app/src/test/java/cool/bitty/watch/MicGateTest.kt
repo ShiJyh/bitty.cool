@@ -91,4 +91,13 @@ class MicGateTest {
         runCurrent()
         assertTrue(heard.isCancelled)
     }
+    @Test
+    fun `watch with no recognizer uses server even after server cooldown`() {
+        val ready = Connected(known = true, worker = true)
+        val unavailable = Connected(known = true, worker = false)
+        assertTrue(MicGate.useWorkerForTap(ready, nativeAvailable = false, selectedWorker = false, workerReady = false))
+        assertFalse(MicGate.useWorkerForTap(unavailable, nativeAvailable = false, selectedWorker = true, workerReady = true))
+        assertFalse(MicGate.useWorkerForTap(ready, nativeAvailable = true, selectedWorker = false, workerReady = true))
+        assertTrue(MicGate.useWorkerForTap(ready, nativeAvailable = true, selectedWorker = true, workerReady = true))
+    }
 }

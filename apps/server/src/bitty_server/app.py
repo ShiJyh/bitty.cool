@@ -241,6 +241,7 @@ def _connected(app: web.Application) -> dict:
         "agents": CHAMBER in app or app[AGENTS].computers.any(),
         "home_assistant": app[HOME].set_up,
         "worker": app[WORKER].set_up,
+        "mandarin": True,
         "listening": DATABASE in app,
         "commands_runner": app[COMMANDS].runner.connected,
     }

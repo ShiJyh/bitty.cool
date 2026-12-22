@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,27 +58,26 @@ fun CommandsPage(known: Known, actions: CommandActions) {
             modifier = Modifier.fillMaxSize(),
             rotaryScrollableBehavior = compatibleRotaryBehavior(list),
         ) {
-            item { ListHeader { Text("Commands") } }
+            item { ListHeader { Text(stringResource(R.string.ui_commands)) } }
             if (known.proposals.isEmpty() && known.approved.isEmpty()) {
                 item {
                     Hint(
-                        "Nothing from Bitty yet. When she keeps running the same thing for you, " +
-                            "she'll offer to make it instant here.",
+                        stringResource(R.string.ui_no_commands),
                     )
                 }
             }
-            if (known.proposals.isNotEmpty()) item { Section("To approve") }
+            if (known.proposals.isNotEmpty()) item { Section(stringResource(R.string.ui_to_approve)) }
             known.proposals.forEach { proposed ->
                 item(key = "proposal ${proposed.id}") {
                     FilledTonalButton(
                         onClick = { opened = proposed.id },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text(proposed.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        secondaryLabel = { Text("Bitty's proposal") },
+                        secondaryLabel = { Text(stringResource(R.string.ui_bitty_proposal)) },
                     )
                 }
             }
-            if (known.approved.isNotEmpty() && known.proposals.isNotEmpty()) item { Section("Bitty's") }
+            if (known.approved.isNotEmpty() && known.proposals.isNotEmpty()) item { Section(stringResource(R.string.ui_bittys)) }
             known.approved.forEach { command ->
                 item(key = "approved ${command.id}") {
                     val label: @Composable RowScope.() -> Unit = {
@@ -87,7 +87,7 @@ fun CommandsPage(known: Known, actions: CommandActions) {
                     if (command.enabled) {
                         FilledTonalButton(open, Modifier.fillMaxWidth(), label = label)
                     } else {
-                        OutlinedButton(open, Modifier.fillMaxWidth(), label = label, secondaryLabel = { Text("Off") })
+                        OutlinedButton(open, Modifier.fillMaxWidth(), label = label, secondaryLabel = { Text(stringResource(R.string.ui_off)) })
                     }
                 }
             }
@@ -117,7 +117,7 @@ private fun CommandDetail(command: Proposed, isProposal: Boolean, actions: Comma
         // what the editor opened with: a refresh meanwhile doesn't make it "changed"
         val shown = rememberSaveable { Commands.typed(command.saidAs) }
         TypeIn(
-            "Phrases, commas between",
+            stringResource(R.string.ui_edit_phrases),
             shown,
             done = {
                 editing = false
@@ -140,13 +140,13 @@ private fun CommandDetail(command: Proposed, isProposal: Boolean, actions: Comma
             item { ListHeader { Text(command.name, textAlign = TextAlign.Center) } }
             item { Hint(command.description) }
             if (isProposal) {
-                if (others.isNotEmpty()) item { Hint("Also: " + others.joinToString(" · ")) }
+                if (others.isNotEmpty()) item { Hint(stringResource(R.string.ui_also_phrases, others.joinToString(" · "))) }
                 item { What(command.command) }
                 item {
-                    Button(onClick = { actions.approve(command.id); close() }, modifier = Modifier.fillMaxWidth(), label = { Text("Approve") })
+                    Button(onClick = { actions.approve(command.id); close() }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_approve)) })
                 }
                 item {
-                    FilledTonalButton(onClick = { actions.remove(command.id); close() }, modifier = Modifier.fillMaxWidth(), label = { Text("No") })
+                    FilledTonalButton(onClick = { actions.remove(command.id); close() }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_no)) })
                 }
             } else {
                 item {
@@ -154,14 +154,14 @@ private fun CommandDetail(command: Proposed, isProposal: Boolean, actions: Comma
                         checked = command.enabled,
                         onCheckedChange = { actions.enable(command.id, it) },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text(if (command.enabled) "On" else "Off") },
+                        label = { Text(if (command.enabled) stringResource(R.string.ui_on) else stringResource(R.string.ui_off)) },
                     )
                 }
                 item {
                     FilledTonalButton(
                         onClick = { editing = true },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Phrases") },
+                        label = { Text(stringResource(R.string.ui_phrases)) },
                         secondaryLabel = {
                             Text(command.saidAs.joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         },
@@ -171,7 +171,7 @@ private fun CommandDetail(command: Proposed, isProposal: Boolean, actions: Comma
                     FilledTonalButton(
                         onClick = { showing = !showing },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text(if (showing) "Hide what it runs" else "What it runs") },
+                        label = { Text(if (showing) stringResource(R.string.ui_hide_command) else stringResource(R.string.ui_show_command)) },
                     )
                 }
                 if (showing) item { What(command.command) }
@@ -192,10 +192,10 @@ private fun CommandDetail(command: Proposed, isProposal: Boolean, actions: Comma
                         } else {
                             ButtonDefaults.filledTonalButtonColors(contentColor = MaterialTheme.colorScheme.error)
                         },
-                        label = { Text(if (deleting) "Tap again to delete" else "Delete") },
+                        label = { Text(if (deleting) stringResource(R.string.ui_delete_again) else stringResource(R.string.ui_delete)) },
                     )
                 }
-                item { Hint("Change what it runs on Bitty's console.") }
+                item { Hint(stringResource(R.string.ui_edit_on_console)) }
             }
         }
     }

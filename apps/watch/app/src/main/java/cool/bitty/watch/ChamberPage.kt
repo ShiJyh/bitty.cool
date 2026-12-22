@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -100,16 +101,16 @@ fun ChamberPage(waiting: Waiting, opened: String?, actions: ChamberActions, leav
             modifier = Modifier.fillMaxSize(),
             rotaryScrollableBehavior = compatibleRotaryBehavior(list),
         ) {
-            item { ListHeader { Text("Agents") } }
+            item { ListHeader { Text(stringResource(R.string.ui_agents)) } }
             if (waiting.reachable == false) {
-                item { Hint("OpenChamber's laptop is out of reach; its items may be stale.") }
+                item { Hint(stringResource(R.string.ui_openchamber_unreachable)) }
             }
             if (opened != null && !waiting.fetched) {
-                item { Hint("Asking home…") }
+                item { Hint(stringResource(R.string.ui_asking_home)) }
             } else if (opened != null) {
-                item { Hint("That one's already answered.") }
+                item { Hint(stringResource(R.string.ui_already_answered)) }
             } else if (waiting.items.isEmpty()) {
-                item { Hint("Nothing waiting on you.") }
+                item { Hint(stringResource(R.string.ui_nothing_waiting)) }
             }
             waiting.items.forEach { waits ->
                 item(key = waits.id) {
@@ -266,19 +267,19 @@ private fun ChamberCard(item: ChamberItem, actions: ChamberActions, answered: (S
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
                                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
                             ),
-                            label = { Text(action.label) },
+                            label = { Text(localizedActionLabel(action)) },
                         )
                         action.neutral -> OutlinedButton(
                             onClick = onClick,
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !sending,
-                            label = { Text(action.label) },
+                            label = { Text(localizedActionLabel(action)) },
                         )
                         else -> Button(
                             onClick = onClick,
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !sending,
-                            label = { Text(if (sending) "Sending…" else action.label) },
+                            label = { Text(if (sending) stringResource(R.string.ui_sending) else localizedActionLabel(action)) },
                         )
                     }
                 }
@@ -354,8 +355,8 @@ private fun TransformingLazyColumnScope.fieldItems(
                 onClick = onType,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = enabled,
-                label = { Text(if (typed) "••••••" else "Type it") },
-                secondaryLabel = { Text(if (typed) "tap to change" else field.placeholder.ifBlank { "masked, never shown back" }) },
+                label = { Text(if (typed) "••••••" else stringResource(R.string.ui_type_it)) },
+                secondaryLabel = { Text(if (typed) stringResource(R.string.ui_tap_change) else field.placeholder.ifBlank { stringResource(R.string.ui_masked) }) },
             )
         }
     }
@@ -367,8 +368,8 @@ private fun TransformingLazyColumnScope.fieldItems(
                 onClick = onType,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = enabled,
-                label = { Text(typed ?: if (field.options.isEmpty()) "Type or say it" else "Something else") },
-                secondaryLabel = typed?.let { { Text("tap to change") } }
+                label = { Text(typed ?: if (field.options.isEmpty()) stringResource(R.string.ui_type_say) else stringResource(R.string.ui_something_else)) },
+                secondaryLabel = typed?.let { { Text(stringResource(R.string.ui_tap_change)) } }
                     ?: field.placeholder.takeIf { it.isNotBlank() }?.let { { Text(it) } },
             )
         }
@@ -379,7 +380,7 @@ private fun TransformingLazyColumnScope.fieldItems(
 @Composable
 private fun Done(what: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text("✓ ${what.replaceFirstChar { it.uppercase() }}", style = MaterialTheme.typography.titleMedium)
+        Text("✓ ${localizedActionResult(what)}", style = MaterialTheme.typography.titleMedium)
     }
 }
 

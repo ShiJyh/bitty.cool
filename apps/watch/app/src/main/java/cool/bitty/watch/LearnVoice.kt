@@ -3,6 +3,7 @@ package cool.bitty.watch
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,7 +32,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun LearnVoice(talk: Talk, bitty: Bitty, onLearned: () -> Unit, onDone: () -> Unit) {
     // as the settings were when it opened: what's read doesn't change midway
-    val sentences = remember { toRead(talk.wakeWords.firstOrNull() ?: DEFAULT_NAMES[0], talk.secondLanguage == "hi") }
+    val chinese = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "zh" || talk.secondLanguage == "zh"
+    val sentences = remember { toRead(talk.wakeWords.firstOrNull() ?: DEFAULT_NAMES[0], talk.secondLanguage == "hi", chinese) }
     val list = rememberTransformingLazyColumnState()
     val scope = rememberCoroutineScope()
     val clips = remember { mutableStateListOf<ByteArray>() }
@@ -56,30 +58,30 @@ fun LearnVoice(talk: Talk, bitty: Bitty, onLearned: () -> Unit, onDone: () -> Un
             modifier = Modifier.fillMaxSize(),
             rotaryScrollableBehavior = compatibleRotaryBehavior(list),
         ) {
-            item { ListHeader { Text("Learn my voice") } }
+            item { ListHeader { Text(stringResource(R.string.ui_learn_voice)) } }
             when (step) {
                 Step.Learned -> {
-                    item { Hint("Learned. With Only my voice on, she answers only you when called or overheard.") }
-                    item { Button(onClick = onDone, modifier = Modifier.fillMaxWidth(), label = { Text("Done") }) }
+                    item { Hint(stringResource(R.string.ui_learned_hint)) }
+                    item { Button(onClick = onDone, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_done)) }) }
                 }
                 Step.Failed -> {
-                    item { Hint("That didn't work. Read them again, somewhere quiet.") }
+                    item { Hint(stringResource(R.string.ui_learn_retry)) }
                     item {
                         Button(
                             onClick = { clips.clear(); at = 0; step = Step.Ready },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Again") },
+                            label = { Text(stringResource(R.string.ui_again)) },
                         )
                     }
                 }
                 // the microphone stays closed while she's paused; learning
                 // from what was already read needs none
                 else -> if (talk.paused && step != Step.Learning) {
-                    item { Hint("I'm paused. Turn Pause off to teach me your voice.") }
+                    item { Hint(stringResource(R.string.ui_paused_learn)) }
                 } else {
                     item {
                         Hint(
-                            if (missed) "I didn't hear that. Read it again, a little louder." else "${at + 1} of ${sentences.size}: read it aloud, as you'd talk to her.",
+                            if (missed) stringResource(R.string.ui_missed_read) else stringResource(R.string.ui_read_sentence, at + 1, sentences.size),
                         )
                     }
                     item { Text("“${sentences[at]}”", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
@@ -112,9 +114,9 @@ fun LearnVoice(talk: Talk, bitty: Bitty, onLearned: () -> Unit, onDone: () -> Un
                             label = {
                                 Text(
                                     when (step) {
-                                        Step.Listening -> "Listening…"
-                                        Step.Learning -> "Learning…"
-                                        else -> "Read it"
+                                        Step.Listening -> stringResource(R.string.ui_recording)
+                                        Step.Learning -> stringResource(R.string.ui_learning)
+                                        else -> stringResource(R.string.ui_read_it)
                                     },
                                 )
                             },
@@ -136,7 +138,13 @@ private enum class Step { Ready, Listening, Learning, Learned, Failed }
 /** Five of a few seconds each, as the user speaks to her: `name` hers,
  * two mixed with Hindi when that's their second language (the others are
  * English: a voice print is the voice, whatever's said). */
-private fun toRead(name: String, hindi: Boolean) = listOf(
+private fun toRead(name: String, hindi: Boolean, chinese: Boolean) = if (chinese) listOf(
+    "$name，明天早上我的日程有哪些？",
+    "把卧室的灯关掉，九点提醒我。",
+    "$name，明天的天气怎么样？",
+    "帮我检查一下服务器是否正常运行。",
+    "提醒我今天晚上去买东西。",
+) else listOf(
     "$name, what's on my calendar for tomorrow morning?",
     "Turn off the bedroom light and remind me at nine.",
     if (hindi) "$name, kal subah ka weather kaisa rahega?" else "$name, what's the weather going to be like tomorrow?",

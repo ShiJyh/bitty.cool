@@ -247,7 +247,8 @@ export const SECOND_LANGUAGES = {
 	es: 'Spanish',
 	fr: 'French',
 	it: 'Italian',
-	pt: 'Portuguese'
+	pt: 'Portuguese',
+	zh: 'Chinese (Mandarin)'
 } as const;
 export type SecondLanguage = keyof typeof SECOND_LANGUAGES;
 

@@ -27,6 +27,7 @@ data class Connected(
     val worker: Boolean = false,
     val listening: Boolean = false,
     val known: Boolean = false,
+    val mandarin: Boolean = false,
 ) {
     /** The assistant's name, as the user knows it. */
     val assistantName: String get() = if (assistant == "openclaw") "OpenClaw" else "Hermes"
@@ -39,6 +40,7 @@ data class Connected(
         "home_assistant".takeIf { homeAssistant },
         "worker".takeIf { worker },
         "listening".takeIf { listening },
+        "mandarin".takeIf { mandarin },
     ).joinToString(",")
 
     companion object {
@@ -54,6 +56,7 @@ data class Connected(
                 worker = "worker" in on,
                 listening = "listening" in on,
                 known = true,
+                mandarin = "mandarin" in on,
             )
         }
     }
@@ -85,6 +88,7 @@ data class Hello(val speaks: Boolean, val watch: String?, val connected: Connect
                     worker = connected.flag("worker"),
                     listening = connected.flag("listening"),
                     known = true,
+                    mandarin = connected.flag("mandarin"),
                 ),
                 vapid = vapid,
             )

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -66,9 +67,9 @@ fun ApprovalScreen(approval: Approval, face: Face?, assistant: String, onAnswer:
             face?.let {
                 item { FaceView(it, Mood.Asking, Modifier.size(96.dp)) }
             }
-            item { ListHeader { Text("Bitty needs your OK") } }
+            item { ListHeader { Text(stringResource(R.string.ui_approval_title)) } }
             if (approval.description.isNotBlank()) {
-                item { Text("To ${approval.description}.", textAlign = TextAlign.Center) }
+                item { Text(stringResource(R.string.ui_approval_reason, approval.description), textAlign = TextAlign.Center) }
             }
             if (approval.command.isNotBlank()) {
                 item {
@@ -87,7 +88,7 @@ fun ApprovalScreen(approval: Approval, face: Face?, assistant: String, onAnswer:
                 val left = ((deadline - now) / 1000).coerceAtLeast(0)
                 item {
                     Text(
-                        "$assistant denies it in $left s",
+                        stringResource(R.string.ui_approval_timeout, assistant, left),
                         color = Faint,
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.labelSmall,
@@ -100,7 +101,7 @@ fun ApprovalScreen(approval: Approval, face: Face?, assistant: String, onAnswer:
                         onClick = { answer("once") },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !approval.sending,
-                        label = { Text("Allow once") },
+                        label = { Text(stringResource(R.string.ui_allow_once)) },
                     )
                 }
             }
@@ -113,7 +114,7 @@ fun ApprovalScreen(approval: Approval, face: Face?, assistant: String, onAnswer:
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     ),
-                    label = { Text("Deny") },
+                    label = { Text(stringResource(R.string.ui_deny)) },
                 )
             }
             if ("session" in choices) {
@@ -123,10 +124,10 @@ fun ApprovalScreen(approval: Approval, face: Face?, assistant: String, onAnswer:
                             onClick = { answer("session") },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !approval.sending,
-                            label = { Text("Allow for this session") },
+                            label = { Text(stringResource(R.string.ui_allow_session)) },
                         )
                     } else {
-                        TextButton(onClick = { more = true }, Modifier.fillMaxWidth()) { Text("More") }
+                        TextButton(onClick = { more = true }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_more)) }
                     }
                 }
             }

@@ -69,7 +69,7 @@ DEFAULTS = {
 # the second languages every part can do: the worker hears them (Whisper)
 # and says them (Kokoro, without packages beyond espeak's), and so can the
 # watch (Google's recognizer and voices)
-SECOND_LANGUAGES = {"hi", "es", "fr", "it", "pt"}
+SECOND_LANGUAGES = {"hi", "es", "fr", "it", "pt", "zh"}
 PAGES = {"chat", "agents"}
 # a wake word or phrase: English letters, spaces and apostrophes
 WAKE_WORD = re.compile(r"[A-Za-z][A-Za-z' ]{1,29}")

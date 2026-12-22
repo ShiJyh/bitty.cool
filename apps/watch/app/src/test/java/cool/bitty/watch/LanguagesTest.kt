@@ -31,4 +31,16 @@ class LanguagesTest {
         assertEquals("es", Languages.of("apaga la luz", null, "es") { "es" })
         assertEquals("en", Languages.of("apaga la luz", "fr", "es") { null })
     }
+    @Test
+    fun `Chinese locale defaults to Mandarin and Han characters take priority`() {
+        val zh = java.util.Locale.forLanguageTag("zh-CN")
+        assertEquals("zh", Languages.effectiveSecond(null, zh))
+        assertNull(Languages.effectiveSecond(null, java.util.Locale.US))
+        assertEquals("es", Languages.effectiveSecond("es", zh))
+        assertTrue(Languages.of("zh")!!.listenAs.startsWith("zh-"))
+        assertTrue(Languages.instructions("zh")!!.contains("Simplified Chinese"))
+        assertEquals("zh", Languages.of("今天北京天气如何", "en", "zh") { error("not asked") })
+        assertEquals("en", Languages.of("check Codex", "en", "zh") { error("not asked") })
+        assertEquals("zh", Languages.of("ni hao", "zh", "zh") { error("not asked") })
+    }
 }

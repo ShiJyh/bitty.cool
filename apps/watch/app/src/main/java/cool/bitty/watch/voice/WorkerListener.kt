@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.speech.SpeechRecognizer
 import android.util.Log
 import com.konovalov.vad.webrtc.VadWebRTC
 import com.konovalov.vad.webrtc.config.FrameSize
@@ -15,6 +16,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -81,7 +83,10 @@ class WorkerListener(
         if (heard != null) return if (heard.text.isBlank()) Heard.Nothing else heard
         // speech that had to pass a check can't go to the watch's own
         // recognizer, which would hear afresh, unchecked
-        if (accept != null) return Heard.Nothing
+        if (accept != null || stopped) return Heard.Nothing
+        if (!fallback.available) return Heard.Failed(
+            if (pcm == null && where != null) SpeechRecognizer.ERROR_AUDIO else Heard.SERVER_UNAVAILABLE,
+        )
         onFallback()
         return fallback.listen(onPartial)
     }
@@ -99,34 +104,50 @@ class WorkerListener(
      * said in time; null when the microphone can't be had. */
     @SuppressLint("MissingPermission") // asked for when Bitty opens (BittyActivity)
     private suspend fun record(): ByteArray? = withContext(Dispatchers.IO) {
-        val buffer = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), FRAME_BYTES * 16)
-        val recorder = try {
-            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, buffer)
+        val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (minimum <= 0) {
+            Log.w(TAG, "unsupported 16 kHz microphone format: $minimum")
+            return@withContext null
+        }
+        val buffer = maxOf(minimum, FRAME_BYTES * 16)
+        // Xiaomi and other vendor ROMs may reject VOICE_RECOGNITION while MIC works.
+        val recorder = sequenceOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
+            .mapNotNull { source -> startedRecorder(source, buffer) }.firstOrNull() ?: return@withContext null
+        val vad = try {
+            VadWebRTC(
+                sampleRate = SampleRate.SAMPLE_RATE_16K,
+                frameSize = FrameSize.FRAME_SIZE_320,
+                mode = Mode.AGGRESSIVE,
+                silenceDurationMs = SILENCE_MS,
+                speechDurationMs = SPEECH_MS,
+            )
         } catch (e: RuntimeException) {
-            Log.w(TAG, "no microphone", e)
+            Log.w(TAG, "voice detector unavailable", e)
+            releaseRecorder(recorder)
+            return@withContext null
+        } catch (e: LinkageError) {
+            Log.w(TAG, "voice detector library unavailable", e)
+            releaseRecorder(recorder)
             return@withContext null
         }
-        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-            recorder.release()
-            return@withContext null
-        }
-        val vad = VadWebRTC(
-            sampleRate = SampleRate.SAMPLE_RATE_16K,
-            frameSize = FrameSize.FRAME_SIZE_320,
-            mode = Mode.VERY_AGGRESSIVE,
-            silenceDurationMs = SILENCE_MS,
-            speechDurationMs = SPEECH_MS,
-        )
         val speech = ByteArrayOutputStream()
         // the moment before the voice was detected, so the first word is whole
         val before = ArrayDeque<ByteArray>()
         var voicedFrames = 0
         try {
-            recorder.startRecording()
             val frame = ByteArray(FRAME_BYTES)
             var frames = 0
             while (isActive && !stopped) {
-                if (recorder.read(frame, 0, frame.size) != frame.size) break
+                var filled = 0
+                while (filled < frame.size && isActive && !stopped) {
+                    val read = recorder.read(frame, filled, frame.size - filled)
+                    if (read <= 0) {
+                        Log.w(TAG, "microphone read failed: $read")
+                        return@withContext null
+                    }
+                    filled += read
+                }
+                if (filled != frame.size) break
                 frames++
                 val voiced = vad.isSpeech(frame)
                 if (voiced) voicedFrames++
@@ -146,14 +167,44 @@ class WorkerListener(
                     if (!voiced || speech.size() >= MAX_BYTES) break
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "microphone capture failed", e)
+            return@withContext null
         } finally {
-            recorder.stop()
-            recorder.release()
-            vad.close()
+            releaseRecorder(recorder)
+            runCatching { vad.close() }
         }
         // a moment's noise taken for a voice isn't worth asking about: Whisper
         // makes words up for it
         if (heardSpeech && voicedFrames * FRAME_MS >= MIN_SPEECH_MS) speech.toByteArray() else ByteArray(0)
+    }
+
+
+    @SuppressLint("MissingPermission") // gated by Bitty before listening
+    private fun startedRecorder(source: Int, buffer: Int): AudioRecord? {
+        var recorder: AudioRecord? = null
+        try {
+            val candidate = AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, buffer)
+            recorder = candidate
+            if (candidate.state == AudioRecord.STATE_INITIALIZED) {
+                candidate.startRecording()
+                if (candidate.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                    Log.i(TAG, "recording from Android audio source $source")
+                    return candidate
+                }
+            }
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "audio source $source couldn't start", e)
+        }
+        recorder?.let(::releaseRecorder)
+        return null
+    }
+
+    private fun releaseRecorder(recorder: AudioRecord) {
+        runCatching { if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop() }
+        runCatching { recorder.release() }
     }
 
     /** What the worker hears in `pcm` (16 kHz mono 16-bit), recorded
@@ -206,7 +257,7 @@ class WorkerListener(
         const val MAX_BYTES = RATE * 2 * 30
 
         /** how long the worker may take to hear it, its 30 s at most included */
-        const val HEAR_S = 12L
+        const val HEAR_S = 25L
         val PCM = "audio/L16; rate=16000".toMediaType()
     }
 }

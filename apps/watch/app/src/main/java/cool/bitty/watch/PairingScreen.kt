@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,7 +34,7 @@ fun PairingScreen(step: PairingStep?, heldFor: String?, onPair: (String) -> Unit
     var typed by rememberSaveable { mutableStateOf("") }
     if (typing) {
         TypeIn(
-            "Your Bitty's address",
+            stringResource(R.string.ui_pair_address),
             typed,
             done = {
                 typing = false
@@ -53,7 +54,7 @@ fun PairingScreen(step: PairingStep?, heldFor: String?, onPair: (String) -> Unit
         ) {
             when (step) {
                 is PairingStep.Code -> {
-                    Text("Type this in your Bitty's console, under Settings → Watches", color = Faint, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.ui_pair_code), color = Faint, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
                     Text(
                         step.code.chunked(3).joinToString(" "),
                         color = Cream,
@@ -61,22 +62,22 @@ fun PairingScreen(step: PairingStep?, heldFor: String?, onPair: (String) -> Unit
                         fontSize = 30.sp,
                         textAlign = TextAlign.Center,
                     )
-                    FilledTonalButton(onClick = onCancel, label = { Text("Cancel") })
+                    FilledTonalButton(onClick = onCancel, label = { Text(stringResource(R.string.ui_cancel)) })
                 }
-                PairingStep.Asking -> Text("Asking your Bitty…", color = Faint, textAlign = TextAlign.Center)
+                PairingStep.Asking -> Text(stringResource(R.string.ui_pair_asking), color = Faint, textAlign = TextAlign.Center)
                 else -> {
-                    Text("Pair me with your Bitty", color = Cream, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.ui_pair_title), color = Cream, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        (step as? PairingStep.Failed)?.why ?: "Open pairing in its console first, under Settings → Watches.",
+                        (step as? PairingStep.Failed)?.why ?: stringResource(R.string.ui_pair_help),
                         color = Faint,
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    Button(onClick = { typing = true }, label = { Text("Its address") })
+                    Button(onClick = { typing = true }, label = { Text(stringResource(R.string.ui_address_button)) })
                     if (heldFor != null) {
                         // the server forgot this watch: what it recorded waits for that server
                         Text(
-                            "Recordings for ${heldFor.removePrefix("https://").trimEnd('/')} wait for it; pairing with another Bitty deletes them.",
+                            stringResource(R.string.ui_held_recordings, heldFor.removePrefix("https://").trimEnd('/')),
                             color = Faint,
                             textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodySmall,
@@ -98,19 +99,19 @@ fun UnpairScreen(home: String?, unpair: () -> Unit, cancel: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "Forget ${home?.removePrefix("https://")?.trimEnd('/') ?: "this Bitty"} and pair again?",
+                stringResource(R.string.ui_confirm_unpair, home?.removePrefix("https://")?.trimEnd('/') ?: stringResource(R.string.ui_this_bitty)),
                 color = Cream,
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                "What it recorded and hasn't sent yet is deleted.",
+                stringResource(R.string.ui_recordings_deleted),
                 color = Faint,
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodySmall,
             )
-            Button(onClick = unpair, label = { Text("Forget it") })
-            FilledTonalButton(onClick = cancel, label = { Text("Keep it") })
+            Button(onClick = unpair, label = { Text(stringResource(R.string.ui_forget)) })
+            FilledTonalButton(onClick = cancel, label = { Text(stringResource(R.string.ui_keep)) })
         }
     }
 }

@@ -190,7 +190,7 @@ class Bitty(private val app: Application) {
     private val scope = MainScope() + CoroutineExceptionHandler { _, e -> Log.e(TAG, "unexpected failure", e) }
     private val settings = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val credentials = Credentials(app)
-    private val listener = Listener(app) { Languages.of(state.value.secondLanguage) }
+    private val listener = Listener(app) { Languages.of(effectiveSecond()) }
     private val wrist = Wrist(app)
     /** One client, so one pool of connections to home: [BittyService]'s uploads share it. */
     internal val http: OkHttpClient = OkHttpClient.Builder()
@@ -206,9 +206,9 @@ class Bitty(private val app: Application) {
     private val syncing = Mutex()
     private val watchVoice = WatchVoice(app, scope)
     private val home: suspend () -> Credentials.Home? = { withContext(Dispatchers.IO) { credentials.load() } }
-    private val workerVoice = WorkerVoice(app, http, home, watchVoice, onFailed = ::workerFailed)
+    private val workerVoice = WorkerVoice(app, http, home, watchVoice, onFailed = ::workerVoiceFailed)
     private val workerEars = WorkerListener(http, home, listener, onFailed = ::workerFailed) {
-        state.update { it.copy(caption = "The worker didn't hear me. Say it again?", hearing = "") }
+        state.update { it.copy(caption = localized("The worker didn’t hear me. Say it again?", "服务器未识别到，请再说一次。"), hearing = "") }
     }
 
     /** when the worker last didn't answer (elapsed realtime): for a while
@@ -217,6 +217,9 @@ class Bitty(private val app: Application) {
      * transcripts, say) */
     @Volatile
     private var workerFailedAt: Long? = null
+    @Volatile private var workerVoiceFailedAt: Long? = null
+
+    private fun workerVoiceFailed() { workerVoiceFailedAt = SystemClock.elapsedRealtime() }
 
     private fun workerFailed() {
         workerFailedAt = SystemClock.elapsedRealtime()
@@ -658,7 +661,7 @@ class Bitty(private val app: Application) {
             return
         }
         if (MicGate.background(state.value).allDay) {
-            if (onScreen) BittyService.listen(app) else Alerts.message(app, "Bitty", "Open me to start listening again.")
+            if (onScreen) BittyService.listen(app) else Alerts.message(app, "Bitty", localized("Open me to start listening again.", "打开 Bitty 以恢复监听。"))
         }
         answerToName()
     }
@@ -852,11 +855,11 @@ class Bitty(private val app: Application) {
         when {
             theirs.paused -> {}
             theirs.ambient && !before.ambient ->
-                if (shown) BittyService.listen(app) else Alerts.message(app, "Bitty", "Open me to start listening all day.")
+                if (shown) BittyService.listen(app) else Alerts.message(app, "Bitty", localized("Open me to start listening all day.", "打开 Bitty 以开始全天监听。"))
             !theirs.ambient && before.ambient -> BittyService.stopListening()
         }
         if (theirs.wake && !before.wake && !shown && wakeNames() != null) {
-            Alerts.message(app, "Bitty", "Open me so I can answer to my name.")
+            Alerts.message(app, "Bitty", localized("Open me so I can answer to my name.", "打开 Bitty 以启用唤醒。"))
         } else {
             answerToName()
         }
@@ -1037,6 +1040,7 @@ class Bitty(private val app: Application) {
      * voices start at the defaults: those picked were the last language's
      * (the server clears them the same way for a change from the console). */
     fun setSecondLanguage(code: String?) {
+        if (code == "zh" && !state.value.connected.mandarin) return
         if (code == state.value.secondLanguage) return
         settings.edit { putString(SECOND_LANGUAGE, code).remove(VOICE_SECOND).remove(WORKER_VOICE_SECOND) }
         state.update { it.copy(secondLanguage = code, voiceSecond = null, workerVoiceSecond = null) }
@@ -1072,7 +1076,7 @@ class Bitty(private val app: Application) {
     /** How a message in `language` (Whisper's code) is said: that language's
      * voices as picked now, a worker voice of another language not among them. */
     private fun spoken(language: String): Spoken = state.value.let { talk ->
-        val second = Languages.of(talk.secondLanguage)?.takeIf { it.code == language }
+        val second = Languages.of(effectiveSecond())?.takeIf { it.code == language }
         if (second == null) {
             Spoken(null, talk.voice, talk.workerVoice)
         } else {
@@ -1260,7 +1264,7 @@ class Bitty(private val app: Application) {
     private fun launchExchange(typed: String?, spoken: ByteArray? = null, fromName: Int = 0) {
         // paused: nothing is heard, only typed
         if (typed == null && !MicGate.mayCapture(state.value)) {
-            show(Mood.Sleepy, "I'm paused. Turn Pause off to talk.", inChat = false)
+            show(Mood.Sleepy, localized("I'm paused. Turn Pause off to talk.", "已暂停，请关闭暂停后再说话。"), inChat = false)
             return
         }
         val previous = job
@@ -1301,12 +1305,12 @@ class Bitty(private val app: Application) {
         call = 0
         val home = withContext(Dispatchers.IO) { credentials.load() }
         if (home == null) {
-            show(Mood.Surprised, "Pair me with your Bitty first.")
+            show(Mood.Surprised, localized("Pair me with your Bitty first.", "请先配对 Bitty 服务器。"))
             return
         }
         // a server that speaks another protocol would only fail each request, unexplained
         if (state.value.outdated) {
-            show(Mood.Surprised, "Update me: your Bitty is newer than this app.")
+            show(Mood.Surprised, localized("Update me: your Bitty is newer than this app.", "服务器版本较新，请更新手表应用。"))
             return
         }
         state.update { it.copy(home = home.url.toString()) }
@@ -1342,7 +1346,7 @@ class Bitty(private val app: Application) {
             }
             if (!done && !state.value.connected.hermes) {
                 say(Line(mine = true, text = words))
-                answerWith(Mood.Surprised, "No assistant is connected to this Bitty, so I can only run its commands.")
+                answerWith(Mood.Surprised, localized("No assistant is connected to this Bitty, so I can only run its commands.", "Bitty 尚未连接助手，目前只能运行已配置的命令。"))
                 return
             }
             // one Hermes let pass ends it, like a follow-up that heard nothing
@@ -1426,7 +1430,7 @@ class Bitty(private val app: Application) {
     /** The language of `text` (Whisper's code), English or the second
      * ([Languages.of]); `heardAs`, what the ears said it was. */
     private suspend fun languageOf(text: String, heardAs: String?): String {
-        val second = state.value.secondLanguage ?: return "en"
+        val second = effectiveSecond() ?: return "en"
         return Languages.of(text, heardAs, second) { detectedLanguage(it) }
     }
 
@@ -1506,11 +1510,12 @@ class Bitty(private val app: Application) {
         workerEars.accept = if (unasked && state.value.onlyMe) ::fromTheUser else null
         // without it every listen is silence, and the worker's ears would be blamed for it
         if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            show(Mood.Surprised, "I need the microphone to listen.", "Allow it in my app info: Settings, Apps, Bitty, Permissions.")
+            show(Mood.Surprised, localized("I need the microphone to listen.", "需要麦克风权限。"), localized("Allow it in my app info: Settings, Apps, Bitty, Permissions.", "请在系统设置 → 应用 → Bitty → 权限中允许麦克风。"))
             return null
         }
         if (!ears.available) {
-            show(Mood.Surprised, "I can't listen on this watch.", "It has no speech recognition for me to use.")
+            Log.w(TAG, "no native speech recognizer; server worker configured=${state.value.connected.worker}")
+            show(Mood.Surprised, localized("No speech recognition service.", "没有可用的语音识别服务。"), localized("This watch has no Android speech recognizer. Configure your Bitty server’s speech worker, or use text input.", "手表缺少系统语音识别服务。请在 Bitty 服务器配置语音服务，或先使用文字输入。"))
             return null
         }
         stage = Stage.Listening
@@ -1527,7 +1532,11 @@ class Bitty(private val app: Application) {
                 BittyService.hold()
                 val hearing = { partial: String -> state.update { it.copy(caption = partial, hearing = partial) } }
                 if (!followUp) {
-                    ears.listen(hearing)
+                    val first = ears.listen(hearing)
+                    if (!called && ears === listener && first is Heard.Failed && mayHaveWorker() && MicGate.mayCapture(state.value)) {
+                        state.update { it.copy(caption = localized("Switching to server recognition. Say it again.", "切换服务器识别，请再说一次。"), hearing = "") }
+                        workerEars.listen(hearing)
+                    } else first
                 } else {
                     coroutineScope {
                         val words = async { ears.listen(hearing) }
@@ -1560,15 +1569,15 @@ class Bitty(private val app: Application) {
                 if (followUp) {
                     state.update { it.copy(mood = Mood.Idle, then = null, caption = "", hearing = "") }
                 } else {
-                    show(Mood.Sleepy, "I didn't hear anything. Tap me to try again.", inChat = false)
+                    show(Mood.Sleepy, localized("I didn’t hear anything. Tap me to try again.", "没有听清，请点我重试。"), inChat = false)
                 }
                 null
             }
             is Heard.Failed -> {
                 show(
                     Mood.Surprised,
-                    "I couldn't listen. Tap me to try again.",
-                    "Speech recognition failed: ${recognitionError(heard.error)}.",
+                    localized("I couldn’t listen. Tap me to try again.", "语音识别失败，请点我重试。"),
+                    localized("Speech recognition failed: ${recognitionError(heard.error)}.", "语音识别错误：${recognitionError(heard.error, true)}。"),
                 )
                 null
             }
@@ -1611,7 +1620,7 @@ class Bitty(private val app: Application) {
             sayAsItComes(saying.add(held))
         }
         val answer = try {
-            val told = listOfNotNull(judged, Languages.instructions(state.value.secondLanguage)).joinToString("\n\n")
+            val told = listOfNotNull(judged, Languages.instructions(effectiveSecond())).joinToString("\n\n")
             val runId = hermes.start(words, told.ifEmpty { null })
             var answer: RunEvent? = null
             hermes.events(runId).collect { event ->
@@ -1646,7 +1655,7 @@ class Bitty(private val app: Application) {
             if (pending) return quietly("Hermes refused it (${refused.status})")
             traceCall("Hermes refused it (${refused.status})")
             forBitty()
-            val why = if (refused.status == 401) "Home didn't accept my key." else "Home turned me down."
+            val why = if (refused.status == 401) localized("Home didn't accept my key.", "服务器未接受设备密钥。") else localized("Home turned me down.", "服务器拒绝了请求。")
             answerWith(Mood.Surprised, why, details = refused.message.orEmpty())
             return true
         } catch (e: IOException) {
@@ -1655,7 +1664,7 @@ class Bitty(private val app: Application) {
             if (pending) return quietly("couldn't reach Hermes")
             traceCall("couldn't reach Hermes")
             forBitty()
-            answerWith(Mood.Offline, "I can't reach home.")
+            answerWith(Mood.Offline, localized("I can't reach home.", "无法连接服务器。"))
             return true
         }
 
@@ -1674,11 +1683,11 @@ class Bitty(private val app: Application) {
             }
             is RunEvent.Failed -> {
                 traceCall("Hermes's run failed")
-                answerWith(Mood.Surprised, "Something went wrong at home.", details = answer.error)
+                answerWith(Mood.Surprised, localized("Something went wrong at home.", "服务器处理出错。"), details = answer.error)
             }
             else -> {
                 traceCall("lost Hermes before it answered")
-                answerWith(Mood.Offline, "I lost home before it answered.")
+                answerWith(Mood.Offline, localized("I lost home before it answered.", "回复前与服务器断开连接。"))
             }
         }
         return true
@@ -1698,7 +1707,7 @@ class Bitty(private val app: Application) {
         } catch (_: IOException) {
             traceCall("couldn't reach home to run it")
             say(Line(mine = true, text = words))
-            answerWith(Mood.Offline, "I can't reach home.")
+            answerWith(Mood.Offline, localized("I can't reach home.", "无法连接服务器。"))
             return true
         }
         traceCall("ran it at home")
@@ -1726,7 +1735,7 @@ class Bitty(private val app: Application) {
     private fun askForApproval(runId: String, event: RunEvent.Approval) {
         val deadline = event.timeoutSeconds?.let { SystemClock.elapsedRealtime() + it * 1000L }
         val approval = Approval(runId, event, deadline)
-        state.update { it.copy(mood = Mood.Asking, approval = approval, awake = true, caption = "I need your OK.") }
+        state.update { it.copy(mood = Mood.Asking, approval = approval, awake = true, caption = localized("I need your OK.", "需要你确认。")) }
         val what = event.description.ifBlank { "run a command" }
         say(Line(mine = false, text = "I need your OK to $what."))
         Alerts.buzz(app)
@@ -1801,11 +1810,18 @@ class Bitty(private val app: Application) {
     /** Says the parts in `spoken`'s voice, made where Settings picked (or
      * `on`'s): the worker or the watch. */
     private suspend fun voice(parts: ReceiveChannel<String>, spoken: Spoken, on: String? = null): Boolean =
-        if ((on ?: state.value.speakOn) == WORKER && workerAnswers()) workerVoice.say(parts, spoken) else watchVoice.say(parts, spoken)
+        if ((on ?: state.value.speakOn) == WORKER && workerVoiceAnswers()) workerVoice.say(parts, spoken) else watchVoice.say(parts, spoken)
 
     /** The ears Settings picked: the worker's, unless the server said it has
      * none or it just didn't answer, or the watch's own. */
-    private fun ears(): Ears = if (state.value.hearOn == WORKER && workerAnswers()) workerEars else listener
+    private fun ears(): Ears = if (MicGate.useWorkerForTap(state.value.connected, listener.available, state.value.hearOn == WORKER, workerAnswers())) workerEars else listener
+
+    private fun workerVoiceAnswers(): Boolean = mayHaveWorker() && workerVoiceFailedAt.let { it == null || SystemClock.elapsedRealtime() - it > WORKER_REST_MS }
+
+    private fun effectiveSecond(): String? = Languages.effectiveSecond(state.value.secondLanguage, app.resources.configuration.locales[0])
+
+    private fun localized(english: String, chinese: String): String =
+        if (app.resources.configuration.locales[0].language == "zh") chinese else english
 
     /** A worker the server may have, and that didn't fail a moment ago. */
     private fun workerAnswers(): Boolean =
@@ -1942,13 +1958,15 @@ class Bitty(private val app: Application) {
             MessageDigest.getInstance("SHA-256").digest("$registration\n${home.url}\n${home.key}".toByteArray())
                 .joinToString("") { "%02x".format(it) }
 
-        fun recognitionError(code: Int) = when (code) {
-            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "no microphone permission"
-            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "no network for recognition"
-            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "the recognizer was busy"
-            SpeechRecognizer.ERROR_AUDIO -> "a microphone error"
+        fun recognitionError(code: Int, chinese: Boolean = false) = when (code) {
+            Heard.SERVER_UNAVAILABLE -> if (chinese) "服务器语音服务不可用，请检查 Bitty Worker" else "server speech worker unavailable"
+            Heard.NO_RECOGNIZER -> if (chinese) "手表没有系统语音识别服务" else "no native speech recognizer"
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> if (chinese) "没有麦克风权限" else "no microphone permission"
+            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> if (chinese) "识别服务网络不可用" else "no network for recognition"
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> if (chinese) "识别服务正忙" else "the recognizer was busy"
+            SpeechRecognizer.ERROR_AUDIO -> if (chinese) "麦克风录音失败" else "a microphone error"
             SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-                "no speech model for this language"
+                if (chinese) "没有此语言的语音模型" else "no speech model for this language"
             else -> "error $code"
         }
     }

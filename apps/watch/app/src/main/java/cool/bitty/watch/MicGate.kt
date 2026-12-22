@@ -35,6 +35,11 @@ object MicGate {
      * tried, and the watch's own takes over if it doesn't answer. */
     fun mayHaveWorker(connected: Connected): Boolean = !connected.known || connected.worker
 
+    /** A vendor watch with no native recognizer must use a configured server,
+     * even when a previous server error started the short fallback cooldown. */
+    fun useWorkerForTap(connected: Connected, nativeAvailable: Boolean, selectedWorker: Boolean, workerReady: Boolean): Boolean =
+        mayHaveWorker(connected) && (!nativeAvailable || (selectedWorker && workerReady))
+
     /** Whether a capture of its own (a question, a follow-up, what follows
      * her name, a sentence read to learn the voice) may open the microphone. */
     fun mayCapture(talk: Talk): Boolean = !talk.paused

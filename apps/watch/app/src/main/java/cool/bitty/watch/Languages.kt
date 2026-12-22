@@ -34,7 +34,7 @@ data class Language(
 
     /** Whether `voice` is one of the worker's in this language: Kokoro's
      * ids start with their language's letter (h for Hindi, e for Spanish). */
-    fun speaks(voice: String) = voice.first() == workerVoice.first()
+    fun speaks(voice: String) = voice.firstOrNull() == workerVoice.first()
 }
 
 object Languages {
@@ -47,9 +47,14 @@ object Languages {
         Language("fr", "French", "FR", "ff_siwis", "", "Bonjour, je suis Bitty. Je parle comme ça ?"),
         Language("it", "Italian", "IT", "if_sara", "", "Ciao, sono Bitty. Parlo così?"),
         Language("pt", "Portuguese", "BR", "pf_dora", "", "Olá, eu sou a Bitty. Falo assim?"),
+        Language("zh", "Chinese (Mandarin)", "CN", "zf_xiaobei", "Write Mandarin in Simplified Chinese, using concise wrist-friendly responses.", "你好，我是 Bitty。这个声音怎么样？"),
     )
 
     fun of(code: String?): Language? = SECOND.firstOrNull { it.code == code }
+
+    /** A Chinese watch defaults to Mandarin even with an older server that has no zh setting. */
+    fun effectiveSecond(configured: String?, locale: Locale = Locale.getDefault()): String? =
+        configured ?: "zh".takeIf { locale.language == "zh" }
 
     /** What Hermes is told with each run when the user speaks a second
      * language: to answer in the language of what they said. */
@@ -74,6 +79,7 @@ object Languages {
         val language = of(second) ?: return "en"
         // Devanagari is Hindi, mixed speech heard as English included; the
         // worker's Whisper may also hear Hindi and write it in Latin letters
+        if (language.code == "zh") return if (heardAs == "zh" || text.any { it in '\u3400'..'\u9fff' }) "zh" else if (heardAs == "en") "en" else if (detect(text) == "zh") "zh" else "en"
         if (language.code == "hi") return if (heardAs == "hi" || text.any { it in 'ऀ'..'ॿ' }) "hi" else "en"
         heardAs?.takeIf { it == "en" || it == language.code }?.let { return it }
         return if (detect(text) == language.code) language.code else "en"
