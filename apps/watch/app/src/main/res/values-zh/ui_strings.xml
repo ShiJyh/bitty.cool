@@ -1,5 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="app_name">Bitty 中文</string>
     <string name="ui_action_allow">允许</string>
     <string name="ui_action_allowed">已允许</string>
     <string name="ui_action_decline">拒绝</string>
