@@ -2,7 +2,7 @@
 <resources>
     <string name="bg_title">后台消息</string>
     <string name="bg_channel">MyBitty 后台通知检查</string>
-    <string name="bg_switch">后台检查通知</string>
+    <string name="bg_switch">启用轮询兜底</string>
     <string name="bg_off">已关闭</string>
     <string name="bg_connecting">正在检查通知…</string>
     <string name="bg_live">每 %1$d 秒检查一次</string>
@@ -10,4 +10,17 @@
     <string name="bg_offline">网络不可用 · 稍后检查</string>
     <string name="bg_unauthorized">配对失效 · 请重新打开 MyBitty</string>
     <string name="bg_hint">按服务器指定间隔检查通知，不使用麦克风或长连接。旧服务器每 2 分钟检查待办审批。</string>
+    <string name="bg_use_ntfy">启用 ntfy 推送</string>
+    <string name="bg_push_mode">共享推送模式</string>
+    <string name="bg_poll_mode">定时轮询模式</string>
+    <string name="bg_push_missing">请安装 ntfy 并启用 UnifiedPush。</string>
+    <string name="bg_push_waiting">等待服务器注册。</string>
+    <string name="bg_push_registered">已注册，等待首次有效推送验证。</string>
+    <string name="bg_push_active">共享推送已验证</string>
+    <string name="bg_push_retry">重试推送注册</string>
+    <string name="bg_push_hint">多个应用可共用一个 ntfy 客户端。推送验证后，MyBitty 停止自己的常驻轮询；ntfy 仍可能有自己的状态通知。</string>
+    <string name="bg_push_pending">推送尚未验证</string>
+    <string name="bg_recovery_enabled">轮询兜底已开启：推送验证前正常轮询，验证后尽力每 15 分钟补同步。</string>
+    <string name="bg_recovery_disabled">轮询已关闭：不定时补查，漏推可能需打开应用后才能发现。</string>
+    <string name="bg_recovery_slow">每 15 分钟补偿同步</string>
 </resources>

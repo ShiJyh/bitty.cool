@@ -2,6 +2,7 @@ package cool.bitty.watch
 
 import android.util.Log
 import cool.bitty.watch.server.Push
+import cool.bitty.watch.server.Pushed
 import org.unifiedpush.android.connector.FailedReason
 import org.unifiedpush.android.connector.PushService
 import org.unifiedpush.android.connector.data.PushEndpoint
@@ -17,6 +18,7 @@ import org.unifiedpush.android.connector.data.PushMessage
  */
 class BittyPush : PushService() {
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
+        if (!LiveMessages.wantsPush(this)) return
         val keys = endpoint.pubKeySet ?: run {
             Log.w(TAG, "an endpoint without keys: the server only sends sealed")
             return
@@ -28,19 +30,25 @@ class BittyPush : PushService() {
 
     override fun onMessage(message: PushMessage, instance: String) {
         // the server seals everything: one that isn't was meant for keys since dropped
-        if (!message.decrypted) return
-        PushDelivery.receive(this, message.content.toString(Charsets.UTF_8))
+        if (!message.decrypted || !LiveMessages.wantsPush(this)) return
+        val text = message.content.toString(Charsets.UTF_8)
+        if (Pushed.parse(text, System.currentTimeMillis() / 1000) == null) return
+        Push.received(this)
+        PushDelivery.receive(this, text)
+        if (LiveMessages.prefersPush(this)) LiveMessages.startIfWanted(this)
     }
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) {
         Log.w(TAG, "couldn't register for pushes: $reason")
         Push.failed(this)
+        if (LiveMessages.prefersPush(this)) LiveMessages.startIfWanted(this)
     }
 
     override fun onUnregistered(instance: String) {
         Log.i(TAG, "the push service dropped this watch's registration")
         Push.keep(this, null)
         PushWork.register(this)
+        if (LiveMessages.prefersPush(this)) LiveMessages.startIfWanted(this)
     }
 
     private companion object {

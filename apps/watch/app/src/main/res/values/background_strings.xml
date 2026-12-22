@@ -2,7 +2,7 @@
 <resources>
     <string name="bg_title">Background messages</string>
     <string name="bg_channel">MyBitty background notification checks</string>
-    <string name="bg_switch">Check messages in background</string>
+    <string name="bg_switch">Enable polling / recovery</string>
     <string name="bg_off">Off</string>
     <string name="bg_connecting">Checking notifications…</string>
     <string name="bg_live">Checks every %1$d seconds</string>
@@ -10,4 +10,17 @@
     <string name="bg_offline">Offline · will check later</string>
     <string name="bg_unauthorized">Pairing rejected · reopen MyBitty</string>
     <string name="bg_hint">Checks periodically at the server interval, without microphone or persistent connection. Old servers check approvals every two minutes.</string>
+    <string name="bg_use_ntfy">Enable ntfy push</string>
+    <string name="bg_push_mode">Shared Push</string>
+    <string name="bg_poll_mode">Periodic polling</string>
+    <string name="bg_push_missing">Install ntfy and enable UnifiedPush.</string>
+    <string name="bg_push_waiting">Waiting for server registration.</string>
+    <string name="bg_push_registered">Registered. Waiting for a verified push.</string>
+    <string name="bg_push_active">Shared Push verified</string>
+    <string name="bg_push_retry">Retry push registration</string>
+    <string name="bg_push_hint">Apps can share a single ntfy distributor. Once verified, MyBitty stops its own foreground polling. ntfy may still show its own status notification.</string>
+    <string name="bg_push_pending">Push not yet verified</string>
+    <string name="bg_recovery_enabled">Recovery on: polls until push is verified, then attempts catch-up every 15 minutes.</string>
+    <string name="bg_recovery_disabled">Polling off: no periodic catch-up. Missed pushes may not appear until you open the app.</string>
+    <string name="bg_recovery_slow">15 min backup sync</string>
 </resources>

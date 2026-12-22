@@ -3,6 +3,7 @@ package cool.bitty.watch.server
 import android.content.Context
 import android.util.Log
 import androidx.core.content.edit
+import cool.bitty.watch.LiveMessages
 import org.unifiedpush.android.connector.UnifiedPush
 
 /**
@@ -23,6 +24,9 @@ object Push {
     private const val ENDPOINT = "endpoint"
     private const val P256DH = "p256dh"
     private const val AUTH = "auth"
+    private const val CONFIRMED = "server_confirmed"
+    private const val VERIFIED = "received_push"
+    private const val NTFY_PACKAGE = "io.heckel.ntfy"
 
     /** Where this watch's push service reaches it, and the public keys the
      * server seals for it with (RFC 8291); the private ones stay in the
@@ -38,15 +42,20 @@ object Push {
      */
     @Synchronized
     fun register(context: Context, vapid: String): Boolean {
+        if (!LiveMessages.wantsPush(context)) return false
         val kept = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val day = System.currentTimeMillis() / DAY_MS
-        if (kept.getString(VAPID, null) == vapid && kept.getLong(ASKED, -1) == day) return true
         val distributor = distributor(context) ?: run {
-            Log.w(TAG, "no push distributor: neither Google Play services nor a UnifiedPush app")
+            if (LiveMessages.selectable(context)) keep(context, null)
+            Log.w(TAG, "no compatible push distributor")
             return false
         }
+        if (kept.getString(VAPID, null) == vapid && kept.getLong(ASKED, -1) == day && registration(context) != null) return true
         // another key: the registration for the last one is dropped, its keys with it
-        if (kept.getString(VAPID, null).let { it != null && it != vapid }) UnifiedPush.unregister(context)
+        if (kept.getString(VAPID, null).let { it != null && it != vapid }) {
+            UnifiedPush.unregister(context)
+            keep(context, null)
+        }
         UnifiedPush.saveDistributor(context, distributor)
         return runCatching { UnifiedPush.register(context, messageForDistributor = "Bitty", vapid = vapid) }
             .onFailure { Log.w(TAG, "the server's push key was refused", it) }
@@ -57,14 +66,17 @@ object Push {
     /** A registration the distributor couldn't make: asked again at the
      * next hello, not tomorrow. */
     fun failed(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { remove(ASKED) }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { remove(ASKED).remove(CONFIRMED).remove(VERIFIED) }
     }
 
     /** Keeps a new endpoint, for [cool.bitty.watch.PushWork] to give the server. */
+    @Synchronized
     fun keep(context: Context, registration: Registration?) {
+        val changed = Push.registration(context) != registration
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
+            if (changed) remove(CONFIRMED).remove(VERIFIED)
             if (registration == null) {
-                remove(ENDPOINT).remove(P256DH).remove(AUTH)
+                remove(ENDPOINT).remove(P256DH).remove(AUTH).remove(ASKED).remove(CONFIRMED).remove(VERIFIED)
             } else {
                 putString(ENDPOINT, registration.endpoint).putString(P256DH, registration.p256dh).putString(AUTH, registration.auth)
             }
@@ -81,11 +93,40 @@ object Push {
         )
     }
 
+    fun ntfyAvailable(context: Context): Boolean = NTFY_PACKAGE in UnifiedPush.getDistributors(context)
+    fun ready(context: Context): Boolean {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return canUseSharedPush(
+            LiveMessages.wantsPush(context), ntfyAvailable(context), registration(context) != null,
+            p.getBoolean(CONFIRMED, false), p.getBoolean(VERIFIED, false),
+        )
+    }
+    internal fun canUseSharedPush(wanted: Boolean, installed: Boolean, endpoint: Boolean, confirmed: Boolean, verified: Boolean) =
+        wanted && installed && endpoint && confirmed && verified
+
+    fun confirmed(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(CONFIRMED, false)
+    @Synchronized
+    fun confirm(context: Context, expected: Registration?, accepted: Boolean) {
+        if (expected == null || expected != registration(context) || !LiveMessages.wantsPush(context)) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
+            putBoolean(CONFIRMED, accepted)
+            if (!accepted) remove(VERIFIED).remove(ASKED)
+        }
+    }
+    @Synchronized
+    fun received(context: Context) {
+        if (!LiveMessages.wantsPush(context) || registration(context) == null) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putBoolean(VERIFIED, true) }
+    }
+    fun refreshDue(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(ASKED, -1) != System.currentTimeMillis() / DAY_MS
+
     /** The registration and its keys go (the server was forgotten): the
      * push service refuses what's still sent to it. */
     @Synchronized
     fun unregister(context: Context) {
-        UnifiedPush.unregister(context)
+        runCatching { UnifiedPush.unregister(context) }.onFailure { Log.w(TAG, "could not unregister distributor") }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { clear() }
     }
 
@@ -93,6 +134,7 @@ object Push {
      * them; else the one UnifiedPush app installed, if one is. */
     private fun distributor(context: Context): String? {
         val found = UnifiedPush.getDistributors(context)
+        if (LiveMessages.selectable(context)) return NTFY_PACKAGE.takeIf { it in found }
         if (context.packageName in found) return context.packageName
         return found.singleOrNull()
     }

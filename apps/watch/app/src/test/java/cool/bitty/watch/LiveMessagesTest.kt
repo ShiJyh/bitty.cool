@@ -2,9 +2,24 @@ package cool.bitty.watch
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import cool.bitty.watch.server.Push
 import org.junit.Test
 
 class LiveMessagesTest {
+    @Test fun `polling switch stays independent of push readiness`() {
+        assertTrue(LiveMessages.shouldPoll(true, false))
+        assertFalse(LiveMessages.shouldPoll(false, false))
+        assertFalse(LiveMessages.shouldPoll(false, true))
+        assertFalse(LiveMessages.shouldPoll(true, true))
+    }
+    @Test fun `fallback stops only after a selected available shared transport is confirmed and tested`() {
+        assertTrue(Push.canUseSharedPush(true, true, true, true, true))
+        for (missing in 0..4) {
+            val flags = BooleanArray(5) { it != missing }
+            assertFalse(Push.canUseSharedPush(flags[0], flags[1], flags[2], flags[3], flags[4]))
+        }
+    }
     @Test fun `server chooses interval within battery-safe bounds`() {
         assertEquals(120, LiveMessagesService.parseBatch("""{}""").seconds)
         assertEquals(240, LiveMessagesService.parseBatch("""{"interval_seconds":240}""").seconds)

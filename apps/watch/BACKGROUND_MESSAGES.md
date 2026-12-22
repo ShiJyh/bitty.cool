@@ -41,10 +41,55 @@ processing events and any requested board resync; an unsuccessful board check
 is retried without acknowledging the new cursor. Legacy servers still use the
 in-memory replay/board fallback. Approval decisions always require the active
 board item and a user tap; persisted notifications never recreate an expired
-approval or execute commands automatically. Web Push remains
-available if a compatible distributor is installed but is not required for
-periodic checks. The optional SSE server route remains backward compatible;
+approval or execute commands automatically. Web Push is available as an alternative mode with a compatible ntfy distributor,
+not needed for periodic checks. The optional SSE server route remains backward compatible;
 this watch build never opens it. Failed network checks use longer backoff.
+
+## Shared ntfy / UnifiedPush mode (Watch 6, cn.6)
+
+In Settings → Watch & server, there are independent **Enable ntfy push** and **Enable polling / recovery** switches. The default remains polling, with Push off. Install the official [ntfy Android FOSS APK](https://github.com/binwiederhier/ntfy-android/releases)
+on the watch once, select your own HTTPS ntfy server in ntfy's settings,
+enable UnifiedPush and allow ntfy to receive messages in the background.
+MyBitty selects the installed ntfy distributor (package `io.heckel.ntfy`),
+not Google Play services; other UnifiedPush apps on the same watch can share
+it. No new secret or push topic is typed into MyBitty.
+
+The existing Bitty server publishes RFC 8291 encrypted Web Push, using its
+own VAPID key and existing watch registration/authentication. Add **only**
+the hostname of the intended private ntfy server to the existing
+`BITTY_PUSH_HOSTS` allowlist and recreate the existing Bitty server container
+as required for an environment change. No new Bitty build, API, port, key or
+migration is needed for a server already on cn.5. Configure ntfy with HTTPS,
+a private persistent auth database, default-deny ACLs, an authorized watch
+subscriber, and appropriate write-only access to UnifiedPush topics per
+[UnifiedPush's ntfy guide](https://unifiedpush.org/users/distributors/ntfy/).
+Prefer exact generated topic ACLs when feasible; never make unrelated
+private topics publicly readable or writable. Do not use public ntfy.sh
+as an implicit fallback. Never publish watch credentials or plaintext
+approval commands.
+
+If polling/recovery is enabled, MyBitty keeps its ordinary polling fallback until ntfy is installed,
+the Bitty server has accepted a registration, and the first valid encrypted
+message actually arrives. Once verified, its own foreground notification
+and short polling stop; the shared ntfy app may still require its own
+foreground notification. A unique network-constrained 15-minute WorkManager
+job (only if polling/recovery is enabled) attempts catch-up using the same authenticated durable feed, and
+refreshes registration when due. Android can defer this job; it does not
+promise a fifteen-minute delivery bound. Registration failures or missing
+ntfy restore normal polling when the OS permits the foreground service to
+start; opening MyBitty also reconciles the state. Silent loss of a previously
+verified connection may only be discovered at recovery or next opening,
+so keep polling selected until a real test has passed. With polling/recovery off, no periodic catch-up is scheduled, even if Push is not verified. Switching modes
+preserves pairing and receipt position, resets local battery baseline,
+and unregisters MyBitty's own push subscription when leaving Push mode.
+It never shuts down ntfy or another app's subscription.
+
+To verify, notify an idle watch, confirm an encrypted push verifies and the
+MyBitty status card goes away, then send and reject a harmless Codex approval.
+Test separately over watch Wi-Fi and Bluetooth-only phone network, and
+with the screen off for 30+ minutes. Check app battery statistics for both
+MyBitty and ntfy; compare matched time windows against polling. No Xiaomi
+real-device compatibility or energy saving is implied by a passing build.
 
 ## Connection and battery diagnostics
 

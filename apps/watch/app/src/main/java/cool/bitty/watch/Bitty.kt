@@ -204,6 +204,7 @@ class Bitty(private val app: Application) {
     private val pairing = Pairing(http)
     private var pairingJob: Job? = null
     private val syncing = Mutex()
+    private val pushRegistering = Mutex()
     private val watchVoice = WatchVoice(app, scope)
     private val home: suspend () -> Credentials.Home? = { withContext(Dispatchers.IO) { credentials.load() } }
     private val workerVoice = WorkerVoice(app, http, home, watchVoice, onFailed = ::workerVoiceFailed)
@@ -493,7 +494,13 @@ class Bitty(private val app: Application) {
                 answerToName()
                 true
             }
-            if (taken && hello.vapid != null) withContext(Dispatchers.IO) { Push.register(app, hello.vapid) }
+            if (taken && hello.vapid != null) withContext(Dispatchers.IO) {
+                if (LiveMessages.wantsPush(app)) Push.register(app, hello.vapid)
+                else if (Push.registration(app) != null) {
+                    Push.unregister(app)
+                    PushWork.register(app)
+                }
+            }
         } catch (_: Unpaired) {
             withContext(Dispatchers.Main) {
                 if (current()) {
@@ -509,12 +516,25 @@ class Bitty(private val app: Application) {
     /** Tells Bitty's server where its pushes reach this watch (the endpoint
      * [BittyPush] kept), or that they don't any more: when it or the key is
      * new, and once a day in case the server lost it. Whether home has it. */
-    suspend fun registerForMessages(): Boolean {
+    fun refreshPushTransport() { scope.launch { refreshPushRegistration() } }
+
+    suspend fun refreshPushRegistration() {
+        if (LiveMessages.wantsPush(app)) refreshHello()
+        registerForMessages()
+    }
+
+    suspend fun registerForMessages(): Boolean = pushRegistering.withLock { registerCurrentEndpoint() }
+
+    private suspend fun registerCurrentEndpoint(): Boolean {
         val home = withContext(Dispatchers.IO) { credentials.load() } ?: return true
-        val kept = Push.registration(app)
+        val kept = Push.registration(app).takeIf { LiveMessages.wantsPush(app) }
         val registration = fingerprint(kept?.let { "${it.endpoint}\n${it.p256dh}\n${it.auth}" } ?: "none", home)
         val day = System.currentTimeMillis() / DAY_MS
-        if (settings.getString(REGISTERED, null) == "$registration@$day") return true
+        if (settings.getString(REGISTERED, null) == "$registration@$day") {
+            Push.confirm(app, kept, true)
+            if (LiveMessages.prefersPush(app)) withContext(Dispatchers.Main) { LiveMessages.startIfWanted(app) }
+            return true
+        }
         val body = buildJsonObject {
             if (kept == null) {
                 put("endpoint", JsonNull)
@@ -534,15 +554,23 @@ class Bitty(private val app: Application) {
             Log.w(TAG, "couldn't register for messages", e)
             return false
         }
+        if (credentials.load() != home || kept != Push.registration(app).takeIf { LiveMessages.wantsPush(app) }) return false
         return when (code) {
             in 200..299 -> {
                 settings.edit { putString(REGISTERED, "$registration@$day") }
+                Push.confirm(app, kept, true)
+                if (LiveMessages.prefersPush(app)) withContext(Dispatchers.Main) { LiveMessages.startIfWanted(app) }
                 Log.i(TAG, if (kept == null) "unregistered for messages" else "registered for messages")
                 true
             }
             // refused (an endpoint on a push service the server doesn't send to):
             // asking again won't help; it's registered anew tomorrow
-            in 400..499 -> true.also { Log.w(TAG, "the server refused the registration ($code)") }
+            in 400..499 -> {
+                Push.confirm(app, kept, false)
+                if (LiveMessages.prefersPush(app)) withContext(Dispatchers.Main) { LiveMessages.startIfWanted(app) }
+                Log.w(TAG, "the server refused the registration ($code)")
+                true
+            }
             else -> false.also { Log.w(TAG, "couldn't register for messages: the server answered $code") }
         }
     }
@@ -1244,6 +1272,7 @@ class Bitty(private val app: Application) {
             if (stale) {
                 refreshHello()
                 refreshChamber()
+                if (LiveMessages.prefersPush(app)) scope.launch { PushRecovery.opened(app, this@Bitty) }
             }
             if (stale || unsent().isNotEmpty()) syncSettings()
             if (withContext(Dispatchers.IO) { Uploads.waiting(BittyService.pieces(app)).isNotEmpty() }) BittyService.drain(app)

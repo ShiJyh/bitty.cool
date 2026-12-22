@@ -219,6 +219,8 @@ fun ConnectionSettings(bitty: Bitty, talk: Talk, onOpen: (Opened) -> Unit) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(LiveMessages.enabled(context)) }
     val status by LiveMessages.status.collectAsState()
+    var preferPush by remember { mutableStateOf(LiveMessages.prefersPush(context)) }
+    val pushState by LiveMessages.pushState.collectAsState()
     val pollInterval by LiveMessages.intervalSeconds.collectAsState()
     val diagnostic by LiveDiagnostics.state.collectAsState()
     var shareMetrics by remember { mutableStateOf(LiveDiagnostics.sharing(context)) }
@@ -232,14 +234,41 @@ fun ConnectionSettings(bitty: Bitty, talk: Talk, onOpen: (Opened) -> Unit) {
             Switch(stringResource(R.string.bg_switch), enabled, { on ->
                 enabled = on
                 LiveMessages.setEnabled(context, on)
-            }, if (status == LiveMessages.Status.Live) stringResource(R.string.bg_live, pollInterval) else stringResource(when (status) {
+            }, if (!enabled) stringResource(R.string.bg_off) else if (status == LiveMessages.Status.Live) stringResource(R.string.bg_live, pollInterval) else stringResource(when (status) {
                 LiveMessages.Status.Off -> R.string.bg_off
                 LiveMessages.Status.Connecting -> R.string.bg_connecting
                 LiveMessages.Status.Live -> R.string.bg_live
                 LiveMessages.Status.Legacy -> R.string.bg_legacy
                 LiveMessages.Status.Offline -> R.string.bg_offline
                 LiveMessages.Status.Unauthorized -> R.string.bg_unauthorized
+                LiveMessages.Status.Push -> R.string.bg_recovery_slow
+                LiveMessages.Status.PushWaiting -> R.string.bg_push_pending
             }))
+        }
+        if (LiveMessages.selectable(context)) {
+            item {
+                Switch(stringResource(R.string.bg_use_ntfy), preferPush, { on ->
+                    preferPush = on
+                    LiveMessages.setPushMode(context, on)
+                }, stringResource(if (preferPush) R.string.bg_push_mode else R.string.bg_off))
+            }
+            if (preferPush) {
+                item { Hint(stringResource(when (pushState) {
+                    LiveMessages.PushState.Missing -> R.string.bg_push_missing
+                    LiveMessages.PushState.Waiting -> R.string.bg_push_waiting
+                    LiveMessages.PushState.Registered -> R.string.bg_push_registered
+                    LiveMessages.PushState.Verified -> R.string.bg_push_active
+                })) }
+                item { Hint(stringResource(if (enabled) R.string.bg_recovery_enabled else R.string.bg_recovery_disabled)) }
+                item {
+                    FilledTonalButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { bitty.refreshPushTransport(); LiveMessages.startIfWanted(context) },
+                        label = { Text(stringResource(R.string.bg_push_retry)) },
+                    )
+                }
+            }
+            item { Hint(stringResource(R.string.bg_push_hint)) }
         }
         item { Hint(stringResource(R.string.bg_hint)) }
         item {

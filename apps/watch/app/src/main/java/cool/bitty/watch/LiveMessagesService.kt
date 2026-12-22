@@ -16,6 +16,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import cool.bitty.watch.server.Credentials
+import cool.bitty.watch.server.Push
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.Dispatchers
@@ -42,9 +43,12 @@ import java.util.concurrent.TimeUnit
 
 /** Optional direct background messages, never a microphone, wake lock or alarm. */
 object LiveMessages {
-    enum class Status { Off, Connecting, Live, Legacy, Offline, Unauthorized }
+    enum class Status { Off, Connecting, Live, Legacy, Offline, Unauthorized, Push, PushWaiting }
     private val current = MutableStateFlow(Status.Off)
     val status = current.asStateFlow()
+    enum class PushState { Missing, Waiting, Registered, Verified }
+    private val pushPhase = MutableStateFlow(PushState.Waiting)
+    val pushState = pushPhase.asStateFlow()
     private val seconds = MutableStateFlow(120)
     val intervalSeconds = seconds.asStateFlow()
     internal fun interval(value: Int) { seconds.value = value.coerceIn(60, 3600) }
@@ -53,21 +57,57 @@ object LiveMessages {
     private const val ENABLED = "enabled"
     private const val CURSOR = "cursor"
     private const val REFS = "refs"
+    private const val NTFY = "ntfy"
     @Volatile internal var active = false
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     fun enabled(context: Context) = prefs(context).getBoolean(ENABLED, context.packageName.endsWith(".watch6bg"))
 
+    fun selectable(context: Context) = context.packageName.endsWith(".watch6bg")
+    fun prefersPush(context: Context) = selectable(context) && prefs(context).getBoolean(NTFY, false)
+    fun wantsPush(context: Context) = !selectable(context) || prefersPush(context)
+    fun pushReady(context: Context) = prefersPush(context) && Push.ready(context)
+    internal fun shouldPoll(context: Context) = shouldPoll(enabled(context), pushReady(context))
+    internal fun shouldPoll(enabled: Boolean, pushReady: Boolean) = enabled && !pushReady
+
+    fun setPushMode(context: Context, on: Boolean) {
+        prefs(context).edit(commit = true) { putBoolean(NTFY, on) }
+        // Keep the durable cursor and pairing on transport changes.
+        LiveDiagnostics.reset(context)
+        Push.unregister(context)
+        PushWork.register(context)
+        if (on) (context.applicationContext as BittyApp).bitty.refreshPushTransport()
+        startIfWanted(context)
+    }
+
+    // This switch is ONLY the polling transport, independent of ntfy.
     fun setEnabled(context: Context, on: Boolean) {
-        prefs(context).edit { putBoolean(ENABLED, on) }
-        if (on) startIfWanted(context) else {
-            prefs(context).edit { remove(CURSOR); remove(REFS) }
-            context.stopService(Intent(context, LiveMessagesService::class.java))
-            status(Status.Off)
-        }
+        prefs(context).edit(commit = true) { putBoolean(ENABLED, on) }
+        LiveDiagnostics.reset(context)
+        startIfWanted(context)
     }
 
     fun startIfWanted(context: Context) {
-        if (active || !enabled(context) || !Credentials(context).paired()) return
+        if (!Credentials(context).paired()) return
+        if (prefersPush(context)) {
+            pushPhase.value = when {
+                !Push.ntfyAvailable(context) -> PushState.Missing
+                pushReady(context) -> PushState.Verified
+                Push.confirmed(context) -> PushState.Registered
+                else -> PushState.Waiting
+            }
+        }
+        if (prefersPush(context) && enabled(context)) PushRecovery.schedule(context)
+        else PushRecovery.cancel(context)
+        if (!shouldPoll(context)) {
+            status(when {
+                pushReady(context) -> Status.Push
+                prefersPush(context) -> Status.PushWaiting
+                else -> Status.Off
+            })
+            context.stopService(Intent(context, LiveMessagesService::class.java))
+            return
+        }
+        if (active) return
         try {
             ContextCompat.startForegroundService(context, Intent(context, LiveMessagesService::class.java))
         } catch (e: RuntimeException) {
@@ -78,6 +118,7 @@ object LiveMessages {
 
     fun stopForPairing(context: Context) {
         active = false
+        PushRecovery.cancel(context)
         context.stopService(Intent(context, LiveMessagesService::class.java))
         prefs(context).edit { remove(CURSOR); remove(REFS) }
         status(Status.Off)
@@ -85,7 +126,11 @@ object LiveMessages {
     }
 
     internal fun cursor(context: Context) = prefs(context).getString(CURSOR, null)
+    @Synchronized
     internal fun storeCursor(context: Context, id: String) {
+        val previous = cursor(context)
+        if (previous != null && previous.substringBefore(':') == id.substringBefore(':') &&
+            (previous.substringAfter(':').toLongOrNull() ?: 0L) > (id.substringAfter(':').toLongOrNull() ?: 0L)) return
         if (id.length <= 96 && id.matches(Regex("[a-f0-9]+:[0-9]+")))
             prefs(context).edit(commit = true) { putString(CURSOR, id) }
     }
@@ -114,7 +159,7 @@ class LiveMessagesService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!LiveMessages.enabled(this) || !Credentials(this).paired()) {
+        if (!LiveMessages.shouldPoll(this) || !Credentials(this).paired()) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -162,14 +207,14 @@ class LiveMessagesService : Service() {
 
     internal data class Batch(val cursor: String?, val seconds: Int, val sync: Boolean, val events: List<String>)
 
-    private data class PollResult(val code: Int, val batch: Batch? = null)
+    internal data class PollResult(val code: Int, val batch: Batch? = null)
 
     /** Short HTTPS request then sleep. No EventSource, TCP heartbeat or wakelock. */
     private suspend fun connectLoop() {
         var interval = 120
         var legacyChecks = 0
         var failures = 0
-        while (scope.isActive && LiveMessages.enabled(this)) {
+        while (scope.isActive && LiveMessages.shouldPoll(this)) {
             val home = withContext(Dispatchers.IO) { Credentials(this@LiveMessagesService).load() } ?: break
             val started = SystemClock.elapsedRealtime()
             LiveDiagnostics.sample(this)
@@ -178,14 +223,14 @@ class LiveMessagesService : Service() {
             val result = if (skipProbe) {
                 legacyChecks--
                 PollResult(404)
-            } else try { poll(home) } catch (e: IOException) {
+            } else try { poll(this, client, home) } catch (e: IOException) {
                 Log.i(TAG, "notification check failed: ${e.javaClass.simpleName}")
                 PollResult(0)
             } catch (e: IllegalArgumentException) {
                 Log.i(TAG, "invalid notification response")
                 PollResult(0)
             }
-            if (!LiveMessages.enabled(this) || withContext(Dispatchers.IO) { Credentials(this@LiveMessagesService).load() } != home) break
+            if (!LiveMessages.shouldPoll(this) || withContext(Dispatchers.IO) { Credentials(this@LiveMessagesService).load() } != home) break
             when (result.code) {
                 200 -> {
                     val batch = result.batch ?: break
@@ -233,27 +278,31 @@ class LiveMessagesService : Service() {
         stopSelf()
     }
 
-    private suspend fun poll(home: Credentials.Home): PollResult {
-        val builder = Request.Builder()
-            .url(LiveDiagnostics.addMetrics(this, home.url.resolve("v1/watch/notifications")!!))
-            .header("Authorization", "Bearer ${home.key}")
-            .header("Accept", "application/json")
-        LiveMessages.cursor(this)?.let { builder.header("Last-Event-ID", it) }
-        return client.newCall(builder.build()).await { response ->
-            if (!response.isSuccessful) PollResult(response.code)
-            else PollResult(200, parseBatch(response.body.string()))
-        }
-    }
-
     override fun onDestroy() {
         LiveMessages.active = false
         scope.cancel()
-        if (!LiveMessages.enabled(this)) LiveMessages.status(LiveMessages.Status.Off)
+        if (LiveMessages.pushReady(this)) LiveMessages.status(LiveMessages.Status.Push)
+        else if (!LiveMessages.enabled(this)) LiveMessages.status(
+            if (LiveMessages.prefersPush(this)) LiveMessages.Status.PushWaiting else LiveMessages.Status.Off,
+        )
         else if (LiveMessages.status.value != LiveMessages.Status.Unauthorized) LiveMessages.status(LiveMessages.Status.Offline)
         super.onDestroy()
     }
 
     internal companion object {
+        suspend fun poll(context: Context, client: okhttp3.OkHttpClient, home: Credentials.Home): PollResult {
+            val builder = Request.Builder()
+                .url(LiveDiagnostics.addMetrics(context, home.url.resolve("v1/watch/notifications")!!))
+                .header("Authorization", "Bearer ${home.key}")
+                .header("Accept", "application/json")
+            LiveMessages.cursor(context)?.let { builder.header("Last-Event-ID", it) }
+            return client.newCall(builder.build()).await { response ->
+                if (!response.isSuccessful) PollResult(response.code)
+                else PollResult(200, parseBatch(response.body.string()))
+            }
+        }
+
+
         fun parseBatch(body: String): Batch {
             val json = Json.parseToJsonElement(body).jsonObject
             val seconds = (json["interval_seconds"]?.jsonPrimitive?.intOrNull ?: 120).coerceIn(60, 3600)
