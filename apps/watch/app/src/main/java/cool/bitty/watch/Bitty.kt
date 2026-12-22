@@ -584,7 +584,7 @@ class Bitty(private val app: Application) {
             Log.w(TAG, "couldn't keep the message", e)
         }
         withContext(Dispatchers.Main) {
-            if (shown && stage == Stage.Idle) speakAside(spokenPart(text), Mood.Happy, spoken = spoken(language))
+            if (shown && stage == Stage.Idle && !microphone.isLocked) speakAside(spokenPart(text), Mood.Happy, spoken = spoken(language))
         }
     }
 
@@ -654,6 +654,7 @@ class Bitty(private val app: Application) {
             if (stage == Stage.Listening) job?.cancel()
             // a sentence being read to learn the user's voice isn't kept
             reading.pause()
+            voiceCapture.pause()
             speech?.cancel()
             if (stage != Stage.Idle) {
                 hushed = true
@@ -758,7 +759,7 @@ class Bitty(private val app: Application) {
      * the speech engine; not for a push, which must be quick.
      */
     suspend fun syncSettings(offer: Boolean = true) = withContext(Dispatchers.Main) {
-        val home = withContext(Dispatchers.IO) { credentials.load() } ?: return@withContext
+        val home = withContext(Dispatchers.IO) { credentials.load() } ?: return@withContext false
         // a sync belongs to the pairing it started with: the watch may be
         // unpaired, or paired anew, while an answer is on its way, and the old
         // server's answer mustn't be written into the new pairing's prefs or
@@ -771,7 +772,7 @@ class Bitty(private val app: Application) {
                 // know: only those it has go (the rest wait for it to learn them)
                 val first = settings.getString(SETTINGS_AT, null) == null
                 val knows = serverKnows.takeUnless { first } ?: shared.fetch(home).knows
-                if (!current()) return@withLock
+                if (!current()) return@withLock false
                 val sent = JsonObject(unsent().filterKeys { it in knows })
                 // OpenChamber first, this watch's own before the pages' order
                 // was shared: offered as the order once the server keeps one,
@@ -786,7 +787,7 @@ class Bitty(private val app: Application) {
                     sent.isEmpty() -> shared.fetch(home)
                     else -> shared.send(home, sent)
                 }
-                if (!current()) return@withLock
+                if (!current()) return@withLock false
                 serverKnows = remote.knows
                 if (chamberFirst) settings.edit { remove(CHAMBER_FIRST) }
                 val left = WatchSettings.unsent(unsent(), sent)
@@ -802,8 +803,10 @@ class Bitty(private val app: Application) {
                 val languages = if (aware) listOfNotNull("en", state.value.secondLanguage) else listOf("en")
                 val offered = WatchSettings.names(languages) + if (aware) "" else " to an older server"
                 if (offer && settings.getString(VOICES_OFFERED, null) != offered) offerVoices(home, languages, offered, ::current)
+                true
             } catch (e: IOException) {
                 Log.w(TAG, "couldn't sync the settings", e)
+                false
             }
         }
     }
@@ -971,16 +974,19 @@ class Bitty(private val app: Application) {
     }
 
     /** Recover still-pending items on stream reconnect, or old-server polling. */
-    suspend fun backgroundMessagesSync(syncSettingsToo: Boolean) {
-        val home = withContext(Dispatchers.IO) { credentials.load() } ?: return
-        if (syncSettingsToo) syncSettings(offer = false)
+    suspend fun backgroundMessagesSync(syncSettingsToo: Boolean): Boolean {
+        val home = withContext(Dispatchers.IO) { credentials.load() } ?: return false
+        val settingsSynced = try { !syncSettingsToo || syncSettings(offer = false) } catch (_: IllegalArgumentException) { false }
         try {
             chamber.refresh(home)
         } catch (e: IOException) {
             Log.i(TAG, "background board refresh unavailable: ${e.javaClass.simpleName}")
-            return
+            return false
+        } catch (_: IllegalArgumentException) {
+            Log.i(TAG, "invalid background board response")
+            return false
         }
-        if (credentials.load() != home) return
+        if (credentials.load() != home) return false
         if (chamber.waiting.value.items.isNotEmpty() && !state.value.connected.agents) refreshHello()
         val on = Pages.chamberOn(state.value.pages)
         val items = chamber.waiting.value.items
@@ -991,6 +997,7 @@ class Bitty(private val app: Application) {
                 if (!shown) Alerts.chamber(app, item.id, item.ref, item.title, item.text)
             }
         }
+        return settingsSynced
     }
 
     /** What the server does at once, Bitty's proposals among it: for Settings. */
@@ -1138,6 +1145,63 @@ class Bitty(private val app: Application) {
         }
     }
 
+    /** A manual hold is not an exchange: its recognised words are only a
+     * review draft, never a command or question. Only the screen can send it. */
+    private val voiceCapture = MicGate.Capture { !shown || !MicGate.mayCapture(state.value) }
+    private var drafting = false
+
+    internal fun cancelVoiceCapture() { voiceCapture.pause() }
+
+    internal suspend fun voiceDraft(hold: VoiceHold, recognizing: () -> Unit): VoiceDraft = withContext(Dispatchers.Main) {
+        if (!shown || !MicGate.mayCapture(state.value) || hold.cancelled || stage != Stage.Idle || state.value.busy || state.value.approval != null)
+            return@withContext VoiceDraft.Cancelled
+        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            return@withContext VoiceDraft.NoMicrophone
+        if (!MicGate.mayHaveWorker(state.value.connected)) return@withContext VoiceDraft.NoWorker
+        if (!microphone.tryLock()) return@withContext VoiceDraft.Cancelled
+        drafting = true
+        speech?.cancel()
+        state.update { it.copy(busy = true, awake = true) }
+        try {
+            voiceCapture.run {
+                // Do not let a prior notification answer enter this recording.
+                speech?.cancelAndJoin()
+                val expected = home() ?: return@run VoiceDraft.NoWorker
+                if (!shown || hold.cancelled) return@run VoiceDraft.Cancelled
+                if (!hold.active) return@run VoiceDraft.NoSpeech
+                val pcm = try {
+                    BittyService.hold()
+                    if (!shown || !MicGate.mayCapture(state.value)) return@run VoiceDraft.Cancelled
+                    workerEars.recordHeld(hold) { shown && MicGate.mayCapture(state.value) }
+                } finally {
+                    BittyService.release()
+                }
+                if (!shown || !MicGate.mayCapture(state.value) || hold.cancelled) return@run VoiceDraft.Cancelled
+                if (pcm == null) return@run VoiceDraft.NoMicrophone
+                if (pcm.isEmpty()) return@run VoiceDraft.NoSpeech
+                // At the hard recording limit, close the microphone but
+                // wait for a deliberate release before uploading even once.
+                if (withTimeoutOrNull(10_000L) { hold.awaitRelease() } != true ||
+                    !shown || !MicGate.mayCapture(state.value) || hold.cancelled)
+                    return@run VoiceDraft.Cancelled
+                recognizing()
+                val heard = workerEars.hearDraft(expected, pcm)
+                val words = heard?.text?.trim()
+                if (!shown || !MicGate.mayCapture(state.value) || hold.cancelled || home() != expected)
+                    return@run VoiceDraft.Cancelled
+                when {
+                    words == null -> VoiceDraft.RecognitionFailed
+                    words.isEmpty() -> VoiceDraft.NoSpeech
+                    else -> VoiceDraft.Review(words, heard?.language)
+                }
+            } ?: VoiceDraft.Cancelled
+        } finally {
+            drafting = false
+            state.update { it.copy(busy = false, awake = false) }
+            microphone.unlock()
+        }
+    }
+
     /** the sentence being read to learn the user's voice: refused while
      * paused, and ended when Pause turns on ([pausedChanged]) */
     private val reading = MicGate.Capture { state.value.paused }
@@ -1257,6 +1321,13 @@ class Bitty(private val app: Application) {
         if (words.isNotEmpty()) launchExchange(typed = words)
     }
 
+    /** Explicitly confirmed text, from final ASR only. */
+    internal fun askVoiceDraft(draft: VoiceDraft.Review) {
+        if (!shown || !MicGate.mayCapture(state.value) || state.value.busy || state.value.approval != null) return
+        val words = draft.text.trim()
+        if (words.isNotEmpty()) launchExchange(typed = words, typedLanguage = draft.language)
+    }
+
     /** Answers Hermes's approval of `request`, the one on screen when it was
      * tapped: once, session or deny. One answer at a time; one that doesn't
      * get through leaves the question up to try again; a tap on a question
@@ -1287,7 +1358,13 @@ class Bitty(private val app: Application) {
         }
     }
 
-    private fun launchExchange(typed: String?, spoken: ByteArray? = null, fromName: Int = 0) {
+    private fun launchExchange(typed: String?, spoken: ByteArray? = null, fromName: Int = 0, typedLanguage: String? = null) {
+        // A new external ask can cancel a foreground capture, never overlap
+        // with it or start an exchange on its partial results.
+        if (drafting) {
+            cancelVoiceCapture()
+            return
+        }
         // paused: nothing is heard, only typed
         if (typed == null && !MicGate.mayCapture(state.value)) {
             show(Mood.Sleepy, localized("I'm paused. Turn Pause off to talk.", "已暂停，请关闭暂停后再说话。"), inChat = false)
@@ -1301,7 +1378,7 @@ class Bitty(private val app: Application) {
             // before this one starts, never after
             previous?.join()
             try {
-                exchange(typed, spoken, fromName)
+                exchange(typed, spoken, fromName, typedLanguage)
             } finally {
                 stage = Stage.Idle
                 // quiet before anything else starts: the next exchange listens
@@ -1327,7 +1404,7 @@ class Bitty(private val app: Application) {
      * meant for her pass (see [Overheard]), and it never goes straight to a
      * command or Home Assistant: a command's phrase said to someone else
      * mustn't run it. */
-    private suspend fun exchange(typed: String?, spoken: ByteArray? = null, fromName: Int = 0) {
+    private suspend fun exchange(typed: String?, spoken: ByteArray? = null, fromName: Int = 0, typedLanguage: String? = null) {
         call = 0
         val home = withContext(Dispatchers.IO) { credentials.load() }
         if (home == null) {
@@ -1347,7 +1424,7 @@ class Bitty(private val app: Application) {
         var judged: String? = null
         var taken: () -> Unit = {}
         var words = when {
-            typed != null -> typed.also { answeringIn = languageOf(it, heardAs = null) }
+            typed != null -> typed.also { answeringIn = languageOf(it, heardAs = typedLanguage) }
             spoken != null -> {
                 this.call = ++calls
                 val call = called(spoken, fromName) ?: return

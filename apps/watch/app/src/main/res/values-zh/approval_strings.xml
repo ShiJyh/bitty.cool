@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="approval_execute_command">批准执行命令？</string>
+    <string name="approval_apply_patch">批准修改代码？</string>
+    <string name="approval_terminal_input">批准终端输入？</string>
+    <string name="approval_read_file">批准读取文件？</string>
+    <string name="approval_edit_file">批准写入文件？</string>
+    <string name="approval_question">一个问题</string>
+    <string name="approval_questions">多个问题</string>
+    <string name="approval_done">已完成</string>
+    <string name="approval_failed">失败</string>
+    <string name="approval_original_title">原始标题：%1$s</string>
+    <string name="approval_original_details">原始请求详情</string>
+    <string name="approval_detail_page">详情 %1$d/%2$d</string>
+    <string name="approval_project">项目</string>
+    <string name="approval_session">会话</string>
+    <string name="approval_confirm_action">确认此操作？</string>
+    <string name="approval_confirm_deny">确认拒绝？</string>
+    <string name="approval_deny_explanation">拒绝会向此请求发送拒绝决定。</string>
+    <string name="approval_allow_explanation">请确认已看过原始请求。本次仅发送此操作。</string>
+    <string name="approval_review_again">返回查看详情</string>
+    <string name="approval_confirm_button">确认%1$s</string>
+    <string name="approval_open_to_review">打开 MyBitty 查看完整请求。通知不会发送审批决定。</string>
+    <string name="approval_review_on_computer">此命令无法在手表上完整显示，不能在手表批准，请在电脑上处理。</string>
+</resources>

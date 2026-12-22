@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diag_notification_settings">Background status notification</string>
+    <string name="diag_channel_hint">Hide only this status channel; keep the messages and approvals channel enabled. Android may still display the active service.</string>
+    <string name="diag_channel_unavailable">This watch does not expose channel settings.</string>
+    <string name="diag_title">Connection &amp; battery</string>
+    <string name="diag_last_ok">Last successful check: %1$s</string>
+    <string name="diag_checks">Checks: %1$d OK · %2$d failed</string>
+    <string name="diag_latency">Last check: %1$s</string>
+    <string name="diag_ms">%1$d ms</string>
+    <string name="diag_no_data">Not yet</string>
+    <string name="diag_device_battery">Device battery: %1$s %2$s</string>
+    <string name="diag_pct">%1$d%%</string>
+    <string name="diag_charging">(charging)</string>
+    <string name="diag_drain">Discharge: %1$s</string>
+    <string name="diag_rate">%1$.1f%%/h</string>
+    <string name="diag_waiting">Need 30+ min unplugged</string>
+    <string name="diag_battery_hint">Whole-watch discharge estimate, not MyBitty power alone. Do not compare during charging.</string>
+    <string name="diag_share">Share battery &amp; connection metrics</string>
+    <string name="diag_share_hint">Only to your paired Bitty server on existing checks. No audio, location or extra network requests.</string>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diag_notification_settings">后台状态通知设置</string>
+    <string name="diag_channel_hint">只关闭后台状态通知，保留消息与审批通知。系统仍可能显示运行中的服务。</string>
+    <string name="diag_channel_unavailable">这款手表未提供通知类别设置。</string>
+    <string name="diag_title">连接与耗电诊断</string>
+    <string name="diag_last_ok">上次成功：%1$s</string>
+    <string name="diag_checks">检查：成功 %1$d · 失败 %2$d</string>
+    <string name="diag_latency">最近检查耗时：%1$s</string>
+    <string name="diag_ms">%1$d 毫秒</string>
+    <string name="diag_no_data">暂无</string>
+    <string name="diag_device_battery">整表电量：%1$s %2$s</string>
+    <string name="diag_pct">%1$d%%</string>
+    <string name="diag_charging">（充电中）</string>
+    <string name="diag_drain">掉电速度：%1$s</string>
+    <string name="diag_rate">%1$.1f%%/小时</string>
+    <string name="diag_waiting">需连续未充电 30 分钟以上</string>
+    <string name="diag_battery_hint">整表掉电估计，不等于 MyBitty 单独耗电。充电期间不作对比。</string>
+    <string name="diag_share">上报电量与连接指标</string>
+    <string name="diag_share_hint">仅随现有检查发送到已配对的 Bitty 服务端；不录音、不定位、不额外联网。</string>
+</resources>

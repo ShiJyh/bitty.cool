@@ -256,3 +256,73 @@ and `BITTY_TEST_DATABASE=postgresql://postgres:test@127.0.0.1:55432/postgres`.
 
 The image (`Dockerfile`) builds from the repository's root, with the console in it:
 `docker build -f apps/server/Dockerfile .`
+
+### Background watch notifications and diagnostics (MyBitty)
+
+`GET /v1/watch/notifications` remains a short HTTPS request with the paired
+watch's bearer credential. Send the last successfully processed
+`Last-Event-ID` cursor; it acknowledges that batch, not that a person read
+or approved anything. A missing/stale/future cursor or pruned event asks the
+watch to refresh the active board and still replays retained, unacknowledged
+ordinary notifications. The response remains
+`{cursor, sync, events, interval_seconds}`. A full batch stops at the
+128th retained event, so the next poll can continue. Delivery is
+at-least-once (stable message IDs for watch deduplication), not guaranteed
+exactly-once OS notification delivery.
+
+The server now creates `watch_notifications.sqlite3` under the existing
+private `BITTY_STATE_DIR` (file mode 0600). It uses SQLite from Python's
+standard library, no new dependency, database service or network port.
+Existing pairing, Web Push, voice worker and PostgreSQL transcript schema
+are unchanged. It stores the feed epoch, sequence, per-watch audience floor
+and last issued/acknowledged cursor, and a bounded event log. Only watches
+paired at publication are eligible, and forgetting a watch removes its
+receipt and metrics state. Entries expire by their original TTL (at most 24
+hours) and only the newest 1,024 event sequence positions are retained.
+A chamber entry is stored only as a refresh nudge, never the command text:
+the live agent board remains authoritative and an approval invalidated by a
+server restart is not revived. Ordinary retained messages can be replayed
+after the server restarts. A connector's existing `sent: true` response can
+mean accepted into this queue, not displayed on a watch.
+
+The watch may attach bounded optional numeric query parameters to the same
+request, without any extra radio wakeup:
+
+- `battery_pct` (0–100), `charging` (0/1);
+- `poll_ok`, `poll_fail` (nonnegative cumulative device-reported counters,
+  up to 2,147,483,647; counters can reset on a watch restart);
+- `last_latency_ms` (0–120,000, previous completed attempt).
+
+Unknown/malformed or out-of-range values do not fail a notification check.
+Latest values are tracked on valid polls; history is sampled at most once
+every five minutes, capped at 2,048 samples per watch and seven days.
+Only currently paired watch IDs are exposed, to the authenticated console,
+at `GET /v1/console/watch-metrics` (cache disabled). It returns
+`interval_seconds` and a `watches` object indexed by watch ID with name,
+last poll, most recent metrics, receipt sequence, outstanding retained
+events and up to 48 hours of samples. No bearer credentials, raw approval
+commands, IP addresses or recordings are retained by this diagnostics DB.
+
+The console's Settings → Background checks shows connection age, observed
+battery trend, reported poll success/failure, previous latency and pending
+receipt count. The battery and hourly drain figures are for the **whole
+watch**, not attribution to MyBitty; use Android's package-specific
+batterystats and an on/off comparison to measure the app's incremental drain.
+The console reads server statistics, not the watch directly.
+
+**Upgrade/rollback.** Back up the existing Bitty private state/paired watch
+files and any PostgreSQL database first, preserving their permissions.
+If the SQLite file already exists, stop the Bitty server or use SQLite's
+backup API to copy a consistent DB; keep the backup private since ordinary
+notification text can be retained. Preserve all state mounts, settings,
+reverse-proxy TLS, Hermes, existing voice worker and tokens. Build/recreate
+only the Bitty server image from the updated source (it builds its console
+bundle as before), verify `/health`, paired watch polling and the console
+metrics page. Same interval environment/file settings remain valid:
+`BITTY_WATCH_POLL_SECONDS=120` and optional
+`BITTY_WATCH_POLL_SECONDS_FILE`. One server process must own this state
+volume; do not start competing replicas against the same queue.
+Rolling back the old image leaves the additive SQLite file unused; no
+destructive SQL migration was introduced. An old server has only its older
+in-memory replay semantics, so no continuity of its cursor is promised
+through rollback. Do not delete existing pairing/voice credentials.

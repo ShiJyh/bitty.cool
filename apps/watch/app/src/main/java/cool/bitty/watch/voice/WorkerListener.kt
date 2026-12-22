@@ -4,18 +4,21 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.SystemClock
 import android.speech.SpeechRecognizer
 import android.util.Log
 import com.konovalov.vad.webrtc.VadWebRTC
 import com.konovalov.vad.webrtc.config.FrameSize
 import com.konovalov.vad.webrtc.config.Mode
 import com.konovalov.vad.webrtc.config.SampleRate
+import cool.bitty.watch.VoiceHold
 import cool.bitty.watch.await
 import cool.bitty.watch.server.Credentials
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -98,6 +101,50 @@ class WorkerListener(
         heardSpeech = false
         stopped = false
         return record()
+    }
+
+    /** Manual foreground hold: keep every frame (including pauses) until
+     * release, with the same 30 s cap as VAD. Cancellation never returns PCM.
+     * Nothing is persisted: this is just a temporary draft for recognition. */
+    @SuppressLint("MissingPermission")
+    internal suspend fun recordHeld(hold: VoiceHold, inForeground: () -> Boolean): ByteArray? = withContext(Dispatchers.IO) {
+        if (!hold.active || !inForeground()) return@withContext ByteArray(0)
+        val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (minimum <= 0) return@withContext null
+        val buffer = maxOf(minimum, FRAME_BYTES * 16)
+        val recorder = sequenceOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
+            .takeWhile { isActive && hold.active && inForeground() }
+            .mapNotNull { source -> startedRecorder(source, buffer) }.firstOrNull() ?: return@withContext null
+        val audio = ByteArrayOutputStream()
+        try {
+            val frame = ByteArray(FRAME_BYTES)
+            val until = SystemClock.elapsedRealtime() + MAX_BYTES * 1_000L / (RATE * 2)
+            while (isActive && hold.active && inForeground() && audio.size() < MAX_BYTES && SystemClock.elapsedRealtime() < until) {
+                // Don't wait on a vendor HAL's blocking read when the user
+                // lifts a finger or leaves the activity. No busy-wait.
+                val read = recorder.read(frame, 0, minOf(frame.size, MAX_BYTES - audio.size()), AudioRecord.READ_NON_BLOCKING)
+                if (read < 0) return@withContext null
+                if (read == 0) {
+                    delay(FRAME_MS / 2L)
+                    continue
+                }
+                // A PCM16 stream returns complete samples.
+                if (read % 2 != 0) return@withContext null
+                audio.write(frame, 0, read)
+            }
+            if (!isActive || hold.cancelled || !inForeground()) return@withContext ByteArray(0)
+            // A tap/accidental short hold isn't a question. Never submit a
+            // silent (muted vendor HAL) capture to Whisper either.
+            val pcm = audio.toByteArray()
+            if (pcm.size < RATE * 2 * 300 / 1000 || !pcmHasSignal(pcm)) ByteArray(0) else pcm
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "manual microphone capture failed", e)
+            null
+        } finally {
+            releaseRecorder(recorder)
+        }
     }
 
     /** What was said, from its first word to a pause; empty when nothing was
@@ -220,6 +267,25 @@ class WorkerListener(
         }
     }
 
+    /** A deliberate clip already captured: refuse to send it to another
+     * home if pairing changed in the meantime. */
+    internal suspend fun hearDraft(expected: Credentials.Home, pcm: ByteArray): Heard.Words? {
+        if (home() != expected) return null
+        return try {
+            hear(expected, pcm)
+        } catch (e: IOException) {
+            Log.w(TAG, "manual speech recognition failed", e)
+            onFailed()
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "invalid manual speech response", e)
+            onFailed()
+            null
+        }
+    }
+
     /** What was said, and the language it was heard in (a worker from before
      * it said, none). */
     private suspend fun hear(home: Credentials.Home, pcm: ByteArray): Heard.Words {
@@ -260,4 +326,14 @@ class WorkerListener(
         const val HEAR_S = 25L
         val PCM = "audio/L16; rate=16000".toMediaType()
     }
+}
+
+/** Avoid sending all-zero/near-zero PCM from an unusable microphone. */
+internal fun pcmHasSignal(pcm: ByteArray): Boolean {
+    var loud = 0
+    for (i in 0 until pcm.size - 1 step 2) {
+        val value = ((pcm[i].toInt() and 0xff) or (pcm[i + 1].toInt() shl 8)).toShort().toInt()
+        if (kotlin.math.abs(value) >= 180 && ++loud >= 100) return true
+    }
+    return false
 }

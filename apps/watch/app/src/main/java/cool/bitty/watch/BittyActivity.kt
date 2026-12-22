@@ -75,6 +75,7 @@ class BittyActivity : ComponentActivity() {
             ambient = true
             time = LocalTime.now()
             bitty.shown = false
+            bitty.cancelVoiceCapture()
             stepAside()
         }
 
@@ -196,6 +197,7 @@ class BittyActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         bitty.shown = false
+        bitty.cancelVoiceCapture()
     }
 
     @Suppress("DEPRECATION") // still how a watch app lights its screen for news

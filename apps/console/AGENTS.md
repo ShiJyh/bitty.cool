@@ -13,3 +13,5 @@
 - Changes go through `src/lib/api.svelte.ts`, which sends the `X-Bitty-Console` header the server requires; a 401 shows the login again, and any other failure becomes a sentence (the server's own short text, never a proxy's page). Changes run through `act` (`src/lib/act.ts`, a toast); a page's first read through `read`, with `Loading.svelte` showing why it failed and Try again, never a skeleton that waits forever.
 - What waits on the user (`src/lib/status.svelte.ts`) lists every voice, so it's read at login, on Now and when the console's tab comes back into view, not on every page; a page that has just read the voices or commands counts them with `counted()`.
 - `npm run check`, `npm run lint` and `npm run build` before changing it.
+
+- Settings → Background checks reads only authenticated server diagnostics (`/v1/console/watch-metrics`); its samples ride the watch's existing poll, not another watch request. Label battery and drain as whole-device estimates, not per-app energy; distinguish poll receipt from user approval.

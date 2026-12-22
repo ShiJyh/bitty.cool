@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -110,6 +111,7 @@ fun BittyScreen(
                 // the screens opened over the pages, the last on top: Back
                 // closes one at a time (kept as names, to outlive a recreation)
                 var trail by rememberSaveable { mutableStateOf("") }
+                var voiceOpen by remember { mutableStateOf(false) }
                 val screens = trail.split(',').filter { it.isNotEmpty() }.map(Opened::valueOf)
                 val opened = screens.lastOrNull()
                 fun open(screen: Opened) {
@@ -135,6 +137,7 @@ fun BittyScreen(
                     // a notification from before its page was turned off: nowhere to open it
                     val at = pages(talk).indexOf(Pages.AGENTS).takeIf { it >= 0 } ?: return@LaunchedEffect
                     bitty.openChamber(showChamber.ref)
+                    voiceOpen = false
                     close()
                     pager.scrollToPage(at)
                 }
@@ -143,6 +146,7 @@ fun BittyScreen(
                 LaunchedEffect(showFace) {
                     if (showFace == faceShown) return@LaunchedEffect
                     faceShown = showFace
+                    voiceOpen = false
                     close()
                     pager.animateScrollToPage(0)
                 }
@@ -153,6 +157,12 @@ fun BittyScreen(
                 when {
                     talk.home == null -> PairingScreen(talk.pairing, talk.heldFor, onPair = bitty::pair, onCancel = bitty::cancelPairing)
                     approval != null -> ApprovalScreen(approval, face, talk.connected.assistantName, onAnswer = bitty::approve)
+                    voiceOpen -> VoiceDraftScreen(
+                        bitty, talk,
+                        onCancel = { voiceOpen = false },
+                        onSend = { draft -> voiceOpen = false; bitty.askVoiceDraft(draft) },
+                        onAutoListen = { voiceOpen = false; onTalk() },
+                    )
                     opened == Opened.Unpair -> UnpairScreen(
                         talk.home,
                         unpair = {
@@ -223,7 +233,7 @@ fun BittyScreen(
                             AnimatedPage(page, pager) {
                                 when (pages.getOrElse(page) { SETTINGS }) {
                                     FACE -> FacePage(talk, face, if (Pages.AGENTS in pages(talk)) waiting.items.size else 0, active = pager.currentPage == page, onTap = bitty::tap)
-                                    Pages.CHAT -> ChatPage(talk, onTalk, onType = { open(Opened.Typing) })
+                                    Pages.CHAT -> ChatPage(talk, onTalk = { voiceOpen = true }, onType = { open(Opened.Typing) })
                                     Pages.AGENTS -> ChamberPage(
                                         waiting,
                                         chamberOpen,

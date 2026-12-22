@@ -60,6 +60,7 @@ from bitty_server.home import STARTS as HOME_STARTS
 from bitty_server.home import Home
 from bitty_server.judges import Judges
 from bitty_server.judges import Refused as judges_refused
+from bitty_server.live import watch_metrics
 from bitty_server.night import Busy as NightBusy
 from bitty_server.night import Night
 from bitty_server.openclaw import OpenClaw
@@ -254,7 +255,16 @@ def _connected(app: web.Application) -> dict:
 
 async def watch_notifications(request: web.Request) -> web.Response:
     """Return new notifications and the server-chosen polling interval."""
-    result = request.app[PUSH].live.poll(request[WATCH], request.headers.get("Last-Event-ID"))
+    result = await asyncio.to_thread(
+        request.app[PUSH].live.poll, request[WATCH], request.headers.get("Last-Event-ID"),
+        watch_metrics(request.query),
+    )
+    found = await asyncio.to_thread(request.app[WATCHES].find, _bearer(request))
+    if found is None or found["id"] != request[WATCH]:
+        # A console revocation raced the already-authorized poll. Do not
+        # deliver the response or leave the recreated receipt/metrics row.
+        await asyncio.to_thread(request.app[PUSH].live.forget, request[WATCH])
+        raise web.HTTPUnauthorized()
     return web.json_response(result, headers={"Cache-Control": "no-store"})
 
 
@@ -1282,6 +1292,16 @@ async def console_watches(request: web.Request) -> web.Response:
     )
 
 
+async def console_watch_metrics(request: web.Request) -> web.Response:
+    """Private battery/connection diagnostics; only still-paired watches."""
+    watches = await asyncio.to_thread(request.app[WATCHES].listed)
+    result = await asyncio.to_thread(request.app[PUSH].live.diagnostics, [w["id"] for w in watches])
+    for watch in watches:
+        if watch["id"] in result["watches"]:
+            result["watches"][watch["id"]]["name"] = watch["name"]
+    return web.json_response(result, headers={"Cache-Control": "no-store"})
+
+
 async def pairing_change(request: web.Request) -> web.Response:
     """Opens pairing for a while, closes it, approves a waiting watch by its
     code, or makes a one-time pass for a watch reached over adb:
@@ -1313,7 +1333,7 @@ async def watch_change(request: web.Request) -> web.Response:
     if body.get("forget") is True:
         done = watches.forget(watch)
         if done:
-            request.app[PUSH].live.forget(watch)
+            await asyncio.to_thread(request.app[PUSH].live.forget, watch)
     elif isinstance(body.get("name"), str):
         done = watches.rename(watch, body["name"])
     else:
@@ -1402,7 +1422,7 @@ def make_app(
     app[PUBLIC_URL] = public_url
     app[SESSIONS] = sessions or console.Sessions(None)
     app[SETTINGS] = settings or Settings(state_dir / "settings.json")
-    app[PUSH] = push or Push(None, app[WATCHES])
+    app[PUSH] = push or Push(None, app[WATCHES], state_path=state_dir / "watch_notifications.sqlite3")
     app[COMMANDS] = commands_ or Commands([], state_dir / "commands.json")
     app[HOME] = home or Home(None, None)
     app[AMBIENT_DIR] = ambient_dir or state_dir / "ambient"
@@ -1453,6 +1473,7 @@ def make_app(
         await app[WORKER].stop()
         await app[RUNS].assistant.stop()
         await app[SESSION].close()
+        await asyncio.to_thread(app[PUSH].live.store.close)
 
     app.cleanup_ctx.append(running)
     add = app.router
@@ -1547,6 +1568,7 @@ def make_app(
     add.add_post("/v1/console/judges", console_judges_change)
     add.add_get("/v1/console/judges/check", console_judges_check)
     add.add_get("/v1/console/watches", console_watches)
+    add.add_get("/v1/console/watch-metrics", console_watch_metrics)
     add.add_post("/v1/console/watches/pairing", pairing_change)
     add.add_post("/v1/console/watches/{watch}", watch_change)
     add.add_get("/v1/console/computers", console_computers)
@@ -1633,7 +1655,7 @@ def assistant_of(config: Config) -> Assistant:
 
 def serve(config: Config) -> None:
     watches = Watches(config.state_dir / "watches.json")
-    push = Push(Key(config.state_dir / "push_key.pem"), watches, config.push_hosts, poll_seconds=config.watch_poll_seconds, poll_seconds_file=config.watch_poll_seconds_file)
+    push = Push(Key(config.state_dir / "push_key.pem"), watches, config.push_hosts, poll_seconds=config.watch_poll_seconds, poll_seconds_file=config.watch_poll_seconds_file, state_path=config.state_dir / "watch_notifications.sqlite3")
     settings = Settings(config.state_dir / "settings.json")
     database = _database_pool(config)
     app = make_app(

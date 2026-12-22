@@ -1,5 +1,10 @@
 package cool.bitty.watch
 
+import android.content.Intent
+import android.provider.Settings
+import android.widget.Toast
+import java.text.DateFormat
+import java.util.Date
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -215,6 +220,12 @@ fun ConnectionSettings(bitty: Bitty, talk: Talk, onOpen: (Opened) -> Unit) {
     var enabled by remember { mutableStateOf(LiveMessages.enabled(context)) }
     val status by LiveMessages.status.collectAsState()
     val pollInterval by LiveMessages.intervalSeconds.collectAsState()
+    val diagnostic by LiveDiagnostics.state.collectAsState()
+    var shareMetrics by remember { mutableStateOf(LiveDiagnostics.sharing(context)) }
+    androidx.compose.runtime.LaunchedEffect(context) {
+        LiveDiagnostics.load(context)
+        LiveDiagnostics.sample(context)
+    }
     SettingsList(stringResource(R.string.ui_connection)) {
         item { Group(stringResource(R.string.bg_title)) }
         item {
@@ -231,6 +242,42 @@ fun ConnectionSettings(bitty: Bitty, talk: Talk, onOpen: (Opened) -> Unit) {
             }))
         }
         item { Hint(stringResource(R.string.bg_hint)) }
+        item {
+            FilledTonalButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, LiveMessagesService.CHANNEL)
+                    try { context.startActivity(intent) }
+                    catch (_: android.content.ActivityNotFoundException) {
+                        Toast.makeText(context, R.string.diag_channel_unavailable, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                label = { Text(stringResource(R.string.diag_notification_settings)) },
+            )
+        }
+        item { Hint(stringResource(R.string.diag_channel_hint)) }
+        item { Group(stringResource(R.string.diag_title)) }
+        item { Hint(stringResource(R.string.diag_last_ok, diagnostic.lastSuccessAt.takeIf { it > 0 }?.let { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)) } ?: stringResource(R.string.diag_no_data))) }
+        item { Hint(stringResource(R.string.diag_checks, diagnostic.ok, diagnostic.fail)) }
+        item {
+            Hint(stringResource(R.string.diag_latency, diagnostic.lastLatencyMs?.let { stringResource(R.string.diag_ms, it) } ?: stringResource(R.string.diag_no_data)))
+        }
+        item {
+            Hint(stringResource(R.string.diag_device_battery, diagnostic.batteryPct?.let { stringResource(R.string.diag_pct, it) } ?: stringResource(R.string.diag_no_data),
+                if (diagnostic.charging) stringResource(R.string.diag_charging) else ""))
+        }
+        item {
+            Hint(stringResource(R.string.diag_drain, diagnostic.drainPerHour()?.let { stringResource(R.string.diag_rate, it) } ?: stringResource(R.string.diag_waiting)))
+        }
+        item { Hint(stringResource(R.string.diag_battery_hint)) }
+        item {
+            Switch(stringResource(R.string.diag_share), shareMetrics, { on ->
+                shareMetrics = on
+                LiveDiagnostics.setSharing(context, on)
+            }, stringResource(R.string.diag_share_hint))
+        }
 
         if (talk.connected.worker) {
             item { Group(stringResource(R.string.ui_worker)) }

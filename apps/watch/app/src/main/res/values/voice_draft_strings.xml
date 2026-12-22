@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ptt_title">Voice draft</string>
+    <string name="ptt_send">Send to assistant</string>
+    <string name="ptt_retry">Record again</string>
+    <string name="ptt_cancel">Cancel</string>
+    <string name="ptt_recognizing">Recognizing…</string>
+    <string name="ptt_recording">Recording (30 s max)</string>
+    <string name="ptt_paused">Privacy Pause is on. Turn it off to speak.</string>
+    <string name="ptt_helper">Hold to speak, then release and review.</string>
+    <string name="ptt_release">Release to review</string>
+    <string name="ptt_hold">Hold to talk</string>
+    <string name="ptt_auto">Auto listen · sends directly</string>
+    <string name="ptt_no_speech">Nothing heard. Try holding longer.</string>
+    <string name="ptt_no_mic">Microphone unavailable. Check permission.</string>
+    <string name="ptt_no_worker">Server speech recognition is unavailable.</string>
+    <string name="ptt_failed">Recognition failed. Try again.</string>
+    <string name="ptt_cancelled">Recording cancelled.</string>
+</resources>

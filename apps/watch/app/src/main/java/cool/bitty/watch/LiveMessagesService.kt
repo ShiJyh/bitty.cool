@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.pm.PackageManager
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -80,6 +81,7 @@ object LiveMessages {
         context.stopService(Intent(context, LiveMessagesService::class.java))
         prefs(context).edit { remove(CURSOR); remove(REFS) }
         status(Status.Off)
+        LiveDiagnostics.reset(context)
     }
 
     internal fun cursor(context: Context) = prefs(context).getString(CURSOR, null)
@@ -124,7 +126,10 @@ class LiveMessagesService : Service() {
             return START_NOT_STICKY
         }
         LiveMessages.active = true
-        if (connection?.isActive != true) connection = scope.launch { connectLoop() }
+        if (connection?.isActive != true) {
+            LiveDiagnostics.load(this)
+            connection = scope.launch { connectLoop() }
+        }
         return START_STICKY
     }
 
@@ -166,6 +171,9 @@ class LiveMessagesService : Service() {
         var failures = 0
         while (scope.isActive && LiveMessages.enabled(this)) {
             val home = withContext(Dispatchers.IO) { Credentials(this@LiveMessagesService).load() } ?: break
+            val started = SystemClock.elapsedRealtime()
+            LiveDiagnostics.sample(this)
+            var success = false
             val skipProbe = legacyChecks > 0
             val result = if (skipProbe) {
                 legacyChecks--
@@ -173,20 +181,30 @@ class LiveMessagesService : Service() {
             } else try { poll(home) } catch (e: IOException) {
                 Log.i(TAG, "notification check failed: ${e.javaClass.simpleName}")
                 PollResult(0)
+            } catch (e: IllegalArgumentException) {
+                Log.i(TAG, "invalid notification response")
+                PollResult(0)
             }
             if (!LiveMessages.enabled(this) || withContext(Dispatchers.IO) { Credentials(this@LiveMessagesService).load() } != home) break
             when (result.code) {
                 200 -> {
                     val batch = result.batch ?: break
-                    failures = 0
                     interval = batch.seconds
-                    update(LiveMessages.Status.Live, R.string.bg_live, interval)
                     for (event in batch.events) PushDelivery.receive(this, event)
-                    if (batch.sync) bitty.backgroundMessagesSync(syncSettingsToo = true)
-                    batch.cursor?.let { LiveMessages.storeCursor(this, it) }
+                    // Retry the resync instead of acknowledging an incomplete board fetch.
+                    success = !batch.sync || bitty.backgroundMessagesSync(syncSettingsToo = true)
+                    if (success) {
+                        failures = 0
+                        batch.cursor?.let { LiveMessages.storeCursor(this, it) }
+                        update(LiveMessages.Status.Live, R.string.bg_live, interval)
+                    } else {
+                        failures = minOf(failures + 1, 3)
+                        update(LiveMessages.Status.Offline, R.string.bg_offline)
+                    }
                 }
                 401, 403 -> {
                     update(LiveMessages.Status.Unauthorized, R.string.bg_unauthorized)
+                    LiveDiagnostics.result(this, false, SystemClock.elapsedRealtime() - started)
                     break
                 }
                 404, 405 -> {
@@ -194,15 +212,21 @@ class LiveMessagesService : Service() {
                     // fifth poll in case the server has since been upgraded.
                     if (!skipProbe) legacyChecks = 4
                     interval = 120
-                    failures = 0
-                    update(LiveMessages.Status.Legacy, R.string.bg_legacy, interval)
-                    bitty.backgroundMessagesSync(syncSettingsToo = false)
+                    success = bitty.backgroundMessagesSync(syncSettingsToo = false)
+                    if (success) {
+                        failures = 0
+                        update(LiveMessages.Status.Legacy, R.string.bg_legacy, interval)
+                    } else {
+                        failures = minOf(failures + 1, 3)
+                        update(LiveMessages.Status.Offline, R.string.bg_offline)
+                    }
                 }
                 else -> {
                     failures = minOf(failures + 1, 3)
                     update(LiveMessages.Status.Offline, R.string.bg_offline)
                 }
             }
+            LiveDiagnostics.result(this, success, SystemClock.elapsedRealtime() - started)
             val wait = if (failures == 0) interval else minOf(3600, maxOf(interval, 120) * (1 shl failures))
             delay(wait * 1000L)
         }
@@ -211,7 +235,7 @@ class LiveMessagesService : Service() {
 
     private suspend fun poll(home: Credentials.Home): PollResult {
         val builder = Request.Builder()
-            .url(home.url.resolve("v1/watch/notifications")!!)
+            .url(LiveDiagnostics.addMetrics(this, home.url.resolve("v1/watch/notifications")!!))
             .header("Authorization", "Bearer ${home.key}")
             .header("Accept", "application/json")
         LiveMessages.cursor(this)?.let { builder.header("Last-Event-ID", it) }

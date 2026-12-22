@@ -26,7 +26,7 @@ android {
         versionCode = 101
         versionName = "1.0.1"
         if (watch6Cn.get()) { versionCode = 102; versionName = "1.0.1-cn.1" }
-        if (watch6Bg.get()) { versionCode = 105; versionName = "1.0.1-cn.4" }
+        if (watch6Bg.get()) { versionCode = 106; versionName = "1.0.1-cn.5" }
         // watches are ARM; the wake words' native libraries come for every ABI otherwise
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }

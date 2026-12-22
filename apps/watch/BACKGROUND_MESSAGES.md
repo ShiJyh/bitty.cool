@@ -6,7 +6,10 @@ HTTPS and checks for new notifications **every two minutes by default**, with
 no persistent socket, TCP heartbeat or wake lock. The Watch 6 personal/test
 APK enables it when paired; other builds default off. Settings → Connection →
 Background notification checks can stop it at any time. The quiet foreground
-notification displays the server interval or legacy status. Android Doze and
+notification displays the server interval or legacy status. In Connection,
+open the background status notification settings to hide that channel if your
+watch supports it; leave the separate messages and approvals channel enabled.
+Android can still display or manage foreground services independently. Android Doze and
 Xiaomi battery management can delay checks; two minutes is the requested
 interval, not a guaranteed worst-case notification latency.
 
@@ -32,12 +35,34 @@ endpoint fall back to the existing pending-agent list every 120 seconds;
 after a few checks they probe for the new API again. Legacy mode recovers
 pending approvals/completions, not arbitrary Hermes push notifications.
 
-Notifications use a bounded replay ring (128 events; memory only). A reconnect
-or server restart resyncs the current approval board. Expired push events are
-ignored; no command is approved or executed automatically. Web Push remains
+With a compatible upgraded server, polling can use a durable cursor and a
+bounded, expiring event history. The watch advances the cursor only after
+processing events and any requested board resync; an unsuccessful board check
+is retried without acknowledging the new cursor. Legacy servers still use the
+in-memory replay/board fallback. Approval decisions always require the active
+board item and a user tap; persisted notifications never recreate an expired
+approval or execute commands automatically. Web Push remains
 available if a compatible distributor is installed but is not required for
 periodic checks. The optional SSE server route remains backward compatible;
 this watch build never opens it. Failed network checks use longer backoff.
+
+## Connection and battery diagnostics
+
+Connection shows the last successful check, completed checks (success/failure),
+last duration, most recent battery level, and whole-watch percent/hour estimate
+after at least 30 minutes off the charger. Changes are sampled during existing
+polls (and when the screen is opened), with no extra scheduled wakeups.
+Charging, a rising level, clock going backward, or a 24-hour window resets the
+discharge baseline. Do not mistake this for app-specific energy: compare Android
+`dumpsys batterystats --charged cool.bitty.watch.watch6bg` and controlled on/off
+trials. The counters are local to the pairing and measured per completed check
+cycle, not per HTTP request.
+
+The optional metrics switch sends only battery percentage, charging status,
+completed check counts and last latency in the existing authenticated poll. No
+voice, location or separate endpoint is sent; turning it off keeps measurements
+local. Older servers may ignore these fields. The private web console can show
+them on a compatible server. Doze can postpone same-device measurements.
 
 ## Verification on the watch
 
@@ -52,13 +77,13 @@ this watch build never opens it. Failed network checks use longer backoff.
    and off at comparable network and usage. Actual Xiaomi power management
    is unverified; the service never holds a wake lock for periodic checks.
 4. Verify toggling off removes the foreground notification and stops checks.
-   Roll back only the Bitty server image/config if necessary, keeping data.
+   Roll back the Bitty server image/config if necessary, keeping data. To roll back the watch without erasing pairing, rebuild the previous source using the same signature and a higher versionCode; uninstalling or installing a differently signed build loses access to existing app data.
 
 ## Locally packaged personal face
 
 The personal APK optionally contains a private 480×480 animated GIF at
-`assets/personal_face.gif`. It replaces the main face only; the stock launcher
-and ambient clock are unchanged. It stops animation when offscreen, ambient
+`assets/personal_face.gif`. It replaces the main face only; the MyBitty robot launcher is separate
+and ambient clock is unchanged. It stops animation when offscreen, ambient
 or the Activity is not resumed. The source tree and public CI artifact do
 not contain the personal image. The private packager inserts it locally,
 zipaligns and signs with the user's separate protected test key, then verifies

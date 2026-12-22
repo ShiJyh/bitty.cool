@@ -300,6 +300,30 @@ export interface Worker {
 	voices: { id: string; name: string; about: string; language?: string }[];
 }
 
+/** Device-wide battery/connection counters (not per-app energy attribution). */
+export interface WatchMetricSample {
+	at: number;
+	battery_pct: number | null;
+	charging: 0 | 1 | null;
+	poll_ok: number | null;
+	poll_fail: number | null;
+	last_latency_ms: number | null;
+}
+
+export interface WatchMetrics extends Omit<WatchMetricSample, 'at'> {
+	name: string;
+	last_poll: number;
+	metrics_at: number | null;
+	acknowledged: number;
+	pending: number;
+	history: WatchMetricSample[];
+}
+
+export interface WatchMetricsResponse {
+	interval_seconds: number;
+	watches: Record<string, WatchMetrics>;
+}
+
 export interface PairedWatch {
 	id: string;
 	name: string;

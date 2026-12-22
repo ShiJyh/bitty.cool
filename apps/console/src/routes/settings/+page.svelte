@@ -13,6 +13,7 @@
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import WatchesSection from '#lib/components/WatchesSection.svelte';
+	import WatchMetricsSection from '#lib/components/WatchMetricsSection.svelte';
 	import ComputersSection from '#lib/components/ComputersSection.svelte';
 	import { act, read } from '#lib/act.js';
 	import {
@@ -100,6 +101,8 @@
 />
 
 <WatchesSection bind:paired />
+
+<WatchMetricsSection />
 
 <ComputersSection />
 

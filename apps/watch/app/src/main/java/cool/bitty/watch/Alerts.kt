@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.util.Log
@@ -38,7 +39,13 @@ object Alerts {
     private var messages = 0
 
     fun approval(context: Context, what: String) =
-        post(context, APPROVAL_ID, context.getString(R.string.mybitty_alert_approval), context.getString(R.string.mybitty_alert_approval_body, what))
+        post(
+            context,
+            APPROVAL_ID,
+            context.getString(R.string.mybitty_alert_approval),
+            context.getString(R.string.mybitty_alert_approval_body, what),
+            approval = true,
+        )
 
     fun clearApproval(context: Context) = NotificationManagerCompat.from(context).cancel(APPROVAL_ID)
 
@@ -69,8 +76,19 @@ object Alerts {
 
     /** OpenChamber waits on the user for item `item` (`ref`): tapping it opens
      * that item, or says it's already answered. */
-    fun chamber(context: Context, item: Int, ref: String, title: String, text: String) =
-        post(context, CHAMBER_IDS + item, title, text, open(context, item, ref))
+    fun chamber(context: Context, item: Int, ref: String, title: String, text: String) {
+        val displayTitle = approvalTitleResource(title)?.let { context.getString(it) } ?: title
+        val isApproval = isApprovalNoticeTitle(title)
+        // Keep the original title and content available; the notification is
+        // a preview, never an approval control. Tapping always opens this ref.
+        val body = buildList {
+            if (displayTitle != title) add(title)
+            if (isApproval) approvalWarningResource(text)?.let { add(context.getString(it)) }
+            if (text.isNotEmpty()) add(text)
+            if (isApproval) add(context.getString(R.string.approval_open_to_review))
+        }.joinToString("\n")
+        post(context, CHAMBER_IDS + item, displayTitle, body, open(context, item, ref), approval = isApproval)
+    }
 
     /** Clears item `item`'s notification. */
     fun clearChamber(context: Context, item: Int) = NotificationManagerCompat.from(context).cancel(CHAMBER_IDS + item)
@@ -88,6 +106,7 @@ object Alerts {
     private fun post(
         context: Context, id: Int, title: String, text: String, tap: PendingIntent = open(context), timeoutMs: Long = 0,
         fullScreen: Boolean = false,
+        approval: Boolean = false,
     ) {
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
@@ -103,7 +122,8 @@ object Alerts {
             .setAutoCancel(true)
             .apply { if (timeoutMs > 0) setTimeoutAfter(timeoutMs) }
             .apply { if (fullScreen) setFullScreenIntent(tap, true) }
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setCategory(if (approval) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_MESSAGE)
+            .apply { if (approval) setVisibility(NotificationCompat.VISIBILITY_PRIVATE) }
             .build()
         try {
             manager.notify(id, notification)
@@ -119,6 +139,9 @@ object Alerts {
         chamber,
         Intent(context, BittyActivity::class.java)
             .setAction(BittyActivity.SHOW)
+            // PendingIntent equality ignores extras. The data URI keeps an
+            // older item's token tied to its ref if a board ID gets reused.
+            .apply { if (ref != null) data = Uri.Builder().scheme("mybitty").authority("chamber").appendPath(ref).build() }
             .putExtra(BittyActivity.CHAMBER, ref),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )

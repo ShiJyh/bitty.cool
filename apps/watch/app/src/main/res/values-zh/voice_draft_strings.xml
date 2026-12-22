@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ptt_title">语音草稿</string>
+    <string name="ptt_send">确认发送</string>
+    <string name="ptt_retry">重新录音</string>
+    <string name="ptt_cancel">取消</string>
+    <string name="ptt_recognizing">正在识别…</string>
+    <string name="ptt_recording">正在录音（最多 30 秒）</string>
+    <string name="ptt_paused">隐私暂停已开启，请先关闭。</string>
+    <string name="ptt_helper">按住说话，松开后确认文字。</string>
+    <string name="ptt_release">松开确认</string>
+    <string name="ptt_hold">按住说话</string>
+    <string name="ptt_auto">自动听写 · 直接发送</string>
+    <string name="ptt_no_speech">未听清，请按住久一点重试。</string>
+    <string name="ptt_no_mic">麦克风不可用，请检查权限。</string>
+    <string name="ptt_no_worker">服务器语音识别不可用。</string>
+    <string name="ptt_failed">识别失败，请重试。</string>
+    <string name="ptt_cancelled">录音已取消。</string>
+</resources>

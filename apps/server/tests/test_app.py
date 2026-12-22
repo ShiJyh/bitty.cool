@@ -327,3 +327,36 @@ def test_none_for_the_assistant_is_none_whatever_else_is_set_up(monkeypatch):
     monkeypatch.setenv("BITTY_ASSISTANT", "nobody")
     with pytest.raises(ValueError, match="none"):
         _ = Config.from_env().which_assistant
+
+
+async def test_background_poll_metrics_receipt_and_revocation(make, state, watches):
+    client = await make()
+    route = "/v1/watch/notifications"
+    console_route = "/v1/console/watch-metrics"
+    [watch] = watches.listed()
+    assert (await client.get(route)).status == 401
+    assert (await client.get(console_route, headers=AUTH)).status == 401
+    first = await (await client.get(
+        route, headers=AUTH, params={"battery_pct": "88", "charging": "0", "poll_ok": "1"},
+    )).json()
+    assert first["events"] == []
+    assert (await client.post("/v1/connector/notify", headers=connector(state),
+                              json={"text": "test notification"})).status == 200
+    sent = await (await client.get(route, headers=AUTH | {"Last-Event-ID": first["cursor"]})).json()
+    assert sent["events"][0]["text"] == "test notification"
+    retry = await (await client.get(route, headers=AUTH | {"Last-Event-ID": first["cursor"]})).json()
+    assert retry["events"] == sent["events"]
+    assert (await (await client.get(
+        route, headers=AUTH | {"Last-Event-ID": sent["cursor"]},
+    )).json())["events"] == []
+    # The existing console auth path is an owner session/dashboard token.
+    console_auth = {"Authorization": f"Bearer {(state / 'dashboard_token').read_text().strip()}"}
+    response = await client.get(console_route, headers=console_auth)
+    assert response.status == 200
+    summary = (await response.json())["watches"][watch["id"]]
+    assert summary["battery_pct"] == 88
+    assert summary["pending"] == 0
+    assert (await client.post(f"/v1/console/watches/{watch['id']}",
+                              headers=console_auth | CHANGE, json={"forget": True})).status == 200
+    assert (await client.get(route, headers=AUTH)).status == 401
+    assert (await (await client.get(console_route, headers=console_auth)).json())["watches"] == {}

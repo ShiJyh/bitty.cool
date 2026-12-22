@@ -234,12 +234,12 @@ class Outgoing:
 
 
 class Push:
-    def __init__(self, key: Key | None, watches: Watches, hosts: list[str] | None = None, *, poll_seconds: int = 120, poll_seconds_file: Path | None = None):
+    def __init__(self, key: Key | None, watches: Watches, hosts: list[str] | None = None, *, poll_seconds: int = 120, poll_seconds_file: Path | None = None, state_path: Path | None = None):
         self.key = key
         self._watches = watches
         self.hosts = allowed_hosts(hosts or [])
         self.clock = time.time
-        self.live = LiveFeed(poll_seconds=poll_seconds, poll_seconds_file=poll_seconds_file)
+        self.live = LiveFeed(poll_seconds=poll_seconds, poll_seconds_file=poll_seconds_file, state_path=state_path)
         # seconds before a retry the service didn't time, times the try
         self.backoff = 2.0
 
@@ -273,8 +273,11 @@ class Push:
         await self.send_push(session, Outgoing(plain, ITEM_TTL, urgent=True))
 
     async def send_push(self, session: aiohttp.ClientSession, push: Outgoing) -> None:
-        """To every registered watch. Fails only when it reached none of them."""
-        live = await self.live.publish(push.plain)
+        """Queue for paired polling watches and send Web Push where registered.
+
+        Success may mean queued, not a device receipt."""
+        watches = await asyncio.to_thread(self._watches.listed)
+        live = await self.live.publish(push.plain, (watch["id"] for watch in watches))
         if self.key is None:
             if live:
                 return
