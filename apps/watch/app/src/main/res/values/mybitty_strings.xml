@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mybitty_alert_approval">MyBitty needs your approval</string>
+    <string name="mybitty_alert_approval_body">To %1$s. Open MyBitty to answer.</string>
+    <string name="mybitty_alert_reopen">Tap to listen again.</string>
+    <string name="mybitty_alert_listening">Listening. Tap to open.</string>
+    <string name="mybitty_alert_channel">MyBitty messages and approvals</string>
+    <string name="mybitty_service_channel">MyBitty in the background</string>
+</resources>

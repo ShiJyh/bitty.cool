@@ -274,7 +274,7 @@ class BittyService : Service() {
     private fun notification(): Notification {
         val manager = NotificationManagerCompat.from(this)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Bitty in the background", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL, getString(R.string.mybitty_service_channel), NotificationManager.IMPORTANCE_LOW),
         )
         OLD_CHANNELS.forEach(manager::deleteNotificationChannel)
         val status = when {
@@ -284,7 +284,7 @@ class BittyService : Service() {
         }
         val notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_bitty)
-            .setContentTitle("Bitty")
+            .setContentTitle(getString(R.string.app_name))
             .setContentText(status)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -295,7 +295,7 @@ class BittyService : Service() {
             .setTouchIntent(Alerts.open(this))
             // her screen's own: the launcher shows the two as one app
             .setLocusId(LocusIdCompat(LOCUS))
-            .setStatus(Status.Builder().addTemplate("Bitty: ${status.lowercase()}").build())
+            .setStatus(Status.Builder().addTemplate("${getString(R.string.app_name)}: ${status.lowercase()}").build())
             .build()
             .apply(this)
         return notification.build()

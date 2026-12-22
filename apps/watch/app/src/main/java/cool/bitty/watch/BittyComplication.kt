@@ -27,7 +27,7 @@ class BittyComplication : SuspendingComplicationDataSourceService() {
     override fun getPreviewData(type: ComplicationType): ComplicationData? = data(type, null)
 
     private fun data(type: ComplicationType, tap: PendingIntent?): ComplicationData? {
-        val name = PlainComplicationText.Builder("Bitty").build()
+        val name = PlainComplicationText.Builder(getString(R.string.app_name)).build()
         val icon = MonochromaticImage.Builder(Icon.createWithResource(this, R.drawable.ic_bitty)).build()
         return when (type) {
             ComplicationType.SMALL_IMAGE -> SmallImageComplicationData.Builder(

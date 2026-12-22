@@ -374,7 +374,7 @@ private fun ChatPage(talk: Talk, onTalk: () -> Unit, onType: () -> Unit) {
 
 @Composable
 private fun Bubble(line: Line) {
-    val description = stringResource(R.string.ui_chat_line, if (line.mine) stringResource(R.string.ui_you) else "Bitty", line.text)
+    val description = stringResource(R.string.ui_chat_line, if (line.mine) stringResource(R.string.ui_you) else stringResource(R.string.app_name), line.text)
     Box(
         Modifier
             .fillMaxWidth()

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mybitty_alert_approval">MyBitty 需要你的批准</string>
+    <string name="mybitty_alert_approval_body">操作：%1$s。打开 MyBitty 处理。</string>
+    <string name="mybitty_alert_reopen">点击恢复语音监听。</string>
+    <string name="mybitty_alert_listening">正在监听，点击打开。</string>
+    <string name="mybitty_alert_channel">MyBitty 消息与审批</string>
+    <string name="mybitty_service_channel">MyBitty 后台运行</string>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MyBitty robot: transparent facial details keep the monochrome glyph legible. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp" android:height="192dp"
+    android:viewportWidth="256" android:viewportHeight="256">
+    <path android:fillColor="#153A35" android:pathData="M128,0 A128,128 0,1 0,128 256 A128,128 0,1 0,128 0 Z" />
+    <group android:pivotX="128" android:pivotY="128" android:scaleX="0.67" android:scaleY="0.67">
+        <path android:fillColor="#9AEFDA" android:fillType="evenOdd" android:pathData="M77,76 H179 A50,50 0,0 1,229 126 V166 A50,50 0,0 1,179 216 H77 A50,50 0,0 1,27 166 V126 A50,50 0,0 1,77 76 Z M88,113 A13,15 0,1 0,88 143 A13,15 0,1 0,88 113 Z M168,113 A13,15 0,1 0,168 143 A13,15 0,1 0,168 113 Z M94,157 Q128,197 162,157 Q165,153 160,150 Q157,148 154,152 Q128,183 102,152 Q99,148 95,151 Q91,154 94,157 Z" />
+        <path android:fillColor="#9AEFDA" android:pathData="M19,113 A13,13 0,0 1,32 126 V161 A13,13 0,0 1,6 161 V126 A13,13 0,0 1,19 113 Z M237,113 A13,13 0,0 1,250 126 V161 A13,13 0,0 1,224 161 V126 A13,13 0,0 1,237 113 Z M121,43 H135 V79 H121 Z M128,18 A17,17 0,1 0,128 52 A17,17 0,1 0,128 18 Z" />
+    </group>
+</vector>

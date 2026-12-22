@@ -1,17 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Bitty, small and one-colour, for notifications, the ongoing-activity chip
-     and complications: her eyes and brows, from the face tokens in packages/face -->
+<!-- MyBitty robot: transparent facial details keep the monochrome glyph legible. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M4.44,9.03h2.07a1.76,1.76 0,0 1,1.76 1.76v6.81a1.76,1.76 0,0 1,-1.76 1.76h-2.07a1.76,1.76 0,0 1,-1.76 -1.76v-6.81a1.76,1.76 0,0 1,1.76 -1.76zM17.68,9.03h2.07a1.76,1.76 0,0 1,1.76 1.76v6.81a1.76,1.76 0,0 1,-1.76 1.76h-2.07a1.76,1.76 0,0 1,-1.76 -1.76v-6.81a1.76,1.76 0,0 1,1.76 -1.76z" />
-    <path
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.6"
-        android:strokeLineCap="round"
-        android:pathData="M1.5,7.58L8.08,7.58M16.0,7.5L22.5,5.13" />
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="256" android:viewportHeight="256">
+    <group android:pivotX="128" android:pivotY="128" android:scaleX="0.88" android:scaleY="0.88">
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M77,76 H179 A50,50 0,0 1,229 126 V166 A50,50 0,0 1,179 216 H77 A50,50 0,0 1,27 166 V126 A50,50 0,0 1,77 76 Z M88,113 A13,15 0,1 0,88 143 A13,15 0,1 0,88 113 Z M168,113 A13,15 0,1 0,168 143 A13,15 0,1 0,168 113 Z M94,157 Q128,197 162,157 Q165,153 160,150 Q157,148 154,152 Q128,183 102,152 Q99,148 95,151 Q91,154 94,157 Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M19,113 A13,13 0,0 1,32 126 V161 A13,13 0,0 1,6 161 V126 A13,13 0,0 1,19 113 Z M237,113 A13,13 0,0 1,250 126 V161 A13,13 0,0 1,224 161 V126 A13,13 0,0 1,237 113 Z M121,43 H135 V79 H121 Z M128,18 A17,17 0,1 0,128 52 A17,17 0,1 0,128 18 Z" />
+    </group>
 </vector>

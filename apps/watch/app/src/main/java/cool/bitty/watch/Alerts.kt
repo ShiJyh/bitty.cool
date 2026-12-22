@@ -28,7 +28,7 @@ object Alerts {
             ?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 60, 80, 60), -1))
     }
 
-    fun answer(context: Context, text: String) = post(context, ANSWER_ID, "Bitty", text)
+    fun answer(context: Context, text: String) = post(context, ANSWER_ID, context.getString(R.string.app_name), text)
 
     /** A message of Bitty's: each its own, the last few kept, so a second
      * doesn't take the place of the first unread. */
@@ -38,14 +38,14 @@ object Alerts {
     private var messages = 0
 
     fun approval(context: Context, what: String) =
-        post(context, APPROVAL_ID, "Bitty needs your OK", "To $what. Open Bitty to answer.")
+        post(context, APPROVAL_ID, context.getString(R.string.mybitty_alert_approval), context.getString(R.string.mybitty_alert_approval_body, what))
 
     fun clearApproval(context: Context) = NotificationManagerCompat.from(context).cancel(APPROVAL_ID)
 
     /** Android won't let her take the microphone in the background until
      * she's been on screen (after a restart): a tap on this opens her. */
     fun reopen(context: Context) =
-        post(context, REOPEN_ID, "Bitty", "Tap me so I can listen again.")
+        post(context, REOPEN_ID, context.getString(R.string.app_name), context.getString(R.string.mybitty_alert_reopen))
 
     fun clearReopen(context: Context) = NotificationManagerCompat.from(context).cancel(REOPEN_ID)
 
@@ -62,7 +62,7 @@ object Alerts {
         // (otherwise a heads-up: she still buzzes and answers aloud)
         val manager = context.getSystemService(NotificationManager::class.java)
         if (!manager.canUseFullScreenIntent()) Log.i("Bitty", "her name: no full-screen notifications allowed")
-        post(context, CALLED_ID, "Bitty", "I'm listening. Tap to see me.", face, timeoutMs = 30_000L, fullScreen = true)
+        post(context, CALLED_ID, context.getString(R.string.app_name), context.getString(R.string.mybitty_alert_listening), face, timeoutMs = 30_000L, fullScreen = true)
     }
 
     fun clearCalled(context: Context) = NotificationManagerCompat.from(context).cancel(CALLED_ID)
@@ -92,7 +92,7 @@ object Alerts {
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
         manager.createNotificationChannel(
-            NotificationChannel(ANSWERS, "Bitty's answers", NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel(ANSWERS, context.getString(R.string.mybitty_alert_channel), NotificationManager.IMPORTANCE_HIGH),
         )
         val notification = NotificationCompat.Builder(context, ANSWERS)
             .setSmallIcon(R.drawable.ic_bitty)
