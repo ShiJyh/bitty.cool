@@ -252,7 +252,12 @@ private fun kokoroName(id: String) = id.substringAfterLast('_').replaceFirstChar
 private fun SettingsList(title: String, content: TransformingLazyColumnScope.() -> Unit) {
     val list = rememberTransformingLazyColumnState()
     ScreenScaffold(scrollState = list) { padding ->
-        TransformingLazyColumn(state = list, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
+        TransformingLazyColumn(
+            state = list,
+            contentPadding = padding,
+            modifier = Modifier.fillMaxSize(),
+            rotaryScrollableBehavior = compatibleRotaryBehavior(list),
+        ) {
             item { ListHeader { Text(title) } }
             content()
         }

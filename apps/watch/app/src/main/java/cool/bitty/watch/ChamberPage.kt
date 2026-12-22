@@ -94,7 +94,12 @@ fun ChamberPage(waiting: Waiting, opened: String?, actions: ChamberActions, leav
     }
     val list = rememberTransformingLazyColumnState()
     ScreenScaffold(scrollState = list) { padding ->
-        TransformingLazyColumn(state = list, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
+        TransformingLazyColumn(
+            state = list,
+            contentPadding = padding,
+            modifier = Modifier.fillMaxSize(),
+            rotaryScrollableBehavior = compatibleRotaryBehavior(list),
+        ) {
             item { ListHeader { Text("Agents") } }
             if (waiting.reachable == false) {
                 item { Hint("OpenChamber's laptop is out of reach; its items may be stale.") }
@@ -176,7 +181,12 @@ private fun ChamberCard(item: ChamberItem, actions: ChamberActions, answered: (S
     // each item opens at its top
     val list = key(item.ref) { rememberTransformingLazyColumnState() }
     ScreenScaffold(scrollState = list) { padding ->
-        TransformingLazyColumn(state = list, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
+        TransformingLazyColumn(
+            state = list,
+            contentPadding = padding,
+            modifier = Modifier.fillMaxSize(),
+            rotaryScrollableBehavior = compatibleRotaryBehavior(list),
+        ) {
             // who asks and where first: the same card means another thing from
             // Claude Code on another computer than from OpenChamber
             item {

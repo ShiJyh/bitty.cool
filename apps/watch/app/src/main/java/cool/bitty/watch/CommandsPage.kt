@@ -51,7 +51,12 @@ fun CommandsPage(known: Known, actions: CommandActions) {
     }
     val list = rememberTransformingLazyColumnState()
     ScreenScaffold(scrollState = list) { padding ->
-        TransformingLazyColumn(state = list, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
+        TransformingLazyColumn(
+            state = list,
+            contentPadding = padding,
+            modifier = Modifier.fillMaxSize(),
+            rotaryScrollableBehavior = compatibleRotaryBehavior(list),
+        ) {
             item { ListHeader { Text("Commands") } }
             if (known.proposals.isEmpty() && known.approved.isEmpty()) {
                 item {
@@ -126,7 +131,12 @@ private fun CommandDetail(command: Proposed, isProposal: Boolean, actions: Comma
     var showing by rememberSaveable { mutableStateOf(false) }
     val others = command.saidAs.drop(1)
     ScreenScaffold(scrollState = list) { padding ->
-        TransformingLazyColumn(state = list, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
+        TransformingLazyColumn(
+            state = list,
+            contentPadding = padding,
+            modifier = Modifier.fillMaxSize(),
+            rotaryScrollableBehavior = compatibleRotaryBehavior(list),
+        ) {
             item { ListHeader { Text(command.name, textAlign = TextAlign.Center) } }
             item { Hint(command.description) }
             if (isProposal) {

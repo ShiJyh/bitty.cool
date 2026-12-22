@@ -348,7 +348,12 @@ private fun ChatPage(talk: Talk, onTalk: () -> Unit, onType: () -> Unit) {
             }
         },
     ) { padding ->
-        TransformingLazyColumn(state = list, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
+        TransformingLazyColumn(
+            state = list,
+            contentPadding = padding,
+            modifier = Modifier.fillMaxSize(),
+            rotaryScrollableBehavior = compatibleRotaryBehavior(list),
+        ) {
             item { ListHeader { Text("Chat") } }
             if (lines.isEmpty()) {
                 item { Text("Nothing said yet.", color = Faint, textAlign = TextAlign.Center) }

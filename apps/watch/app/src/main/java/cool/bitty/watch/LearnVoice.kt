@@ -50,7 +50,12 @@ fun LearnVoice(talk: Talk, bitty: Bitty, onLearned: () -> Unit, onDone: () -> Un
         }
     }
     ScreenScaffold(scrollState = list) { padding ->
-        TransformingLazyColumn(state = list, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
+        TransformingLazyColumn(
+            state = list,
+            contentPadding = padding,
+            modifier = Modifier.fillMaxSize(),
+            rotaryScrollableBehavior = compatibleRotaryBehavior(list),
+        ) {
             item { ListHeader { Text("Learn my voice") } }
             when (step) {
                 Step.Learned -> {

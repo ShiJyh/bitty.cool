@@ -11,12 +11,14 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val watch6Test = providers.gradleProperty("bittyWatch6Test").map { it.toBoolean() }.orElse(false)
+
 android {
     namespace = "cool.bitty.watch"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "cool.bitty.watch"
+        applicationId = if (watch6Test.get()) "cool.bitty.watch.watch6test" else "cool.bitty.watch"
         minSdk = 34 // Wear OS 5
         targetSdk = 36
         versionCode = 101

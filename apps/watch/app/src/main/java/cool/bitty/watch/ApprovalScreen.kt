@@ -57,7 +57,12 @@ fun ApprovalScreen(approval: Approval, face: Face?, assistant: String, onAnswer:
     }
     val choices = approval.choices.ifEmpty { listOf("once", "deny") }
     ScreenScaffold(scrollState = list) { padding ->
-        TransformingLazyColumn(state = list, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
+        TransformingLazyColumn(
+            state = list,
+            contentPadding = padding,
+            modifier = Modifier.fillMaxSize(),
+            rotaryScrollableBehavior = compatibleRotaryBehavior(list),
+        ) {
             face?.let {
                 item { FaceView(it, Mood.Asking, Modifier.size(96.dp)) }
             }
