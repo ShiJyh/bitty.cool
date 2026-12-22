@@ -1,8 +1,17 @@
 pluginManagement {
     repositories {
-        google()
         mavenCentral()
+        google()
         gradlePluginPortal()
+    }
+    // The published Compose marker points to this same official Maven module.
+    // Resolve it directly when the marker repository is transiently unavailable.
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "org.jetbrains.kotlin.plugin.compose") {
+                useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:${requested.version}")
+            }
+        }
     }
 }
 
