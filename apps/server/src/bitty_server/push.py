@@ -32,6 +32,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from py_vapid import Vapid02
 
 from bitty_server.files import write_private
+from bitty_server.live import LiveFeed
 from bitty_server.watches import Watches
 
 log = logging.getLogger("bitty-server.push")
@@ -238,6 +239,7 @@ class Push:
         self._watches = watches
         self.hosts = allowed_hosts(hosts or [])
         self.clock = time.time
+        self.live = LiveFeed()
         # seconds before a retry the service didn't time, times the try
         self.backoff = 2.0
 
@@ -272,10 +274,15 @@ class Push:
 
     async def send_push(self, session: aiohttp.ClientSession, push: Outgoing) -> None:
         """To every registered watch. Fails only when it reached none of them."""
+        live = await self.live.publish(push.plain)
         if self.key is None:
+            if live:
+                return
             raise NotSetUp("this server has no key to sign pushes with")
         registered = await asyncio.to_thread(self._watches.push_registrations)
         if not registered:
+            if live:
+                return
             raise NotSetUp("no watch has registered for messages yet")
         # checked again as BITTY_PUSH_HOSTS is now, not as it was when the
         # watch registered: a host taken off the list is never posted to
@@ -286,6 +293,8 @@ class Push:
                 len(registered) - len(allowed),
             )
         if not allowed:
+            if live:
+                return
             raise NotSetUp("no watch is registered on a push service BITTY_PUSH_HOSTS has")
         registered = allowed
         results = await asyncio.gather(
@@ -293,7 +302,7 @@ class Push:
             return_exceptions=True,
         )
         failures = [r for r in results if isinstance(r, BaseException)]
-        if len(failures) == len(results):
+        if len(failures) == len(results) and not live:
             raise failures[0]
         if failures:
             log.warning("%d of %d watches weren't reached", len(failures), len(results))

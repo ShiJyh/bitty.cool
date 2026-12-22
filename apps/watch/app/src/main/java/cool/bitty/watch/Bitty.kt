@@ -396,6 +396,7 @@ class Bitty(private val app: Application) {
             // nothing starts listening again meanwhile, and the last piece is
             // written before it's deleted or sent with the new key
             endListening()
+            LiveMessages.stopForPairing(app)
             BittyService.quiet()
             forgetPairing(discard = forServer != url.toString())?.join()
         }
@@ -405,6 +406,7 @@ class Bitty(private val app: Application) {
         state.update { it.copy(home = url.toString(), pairing = null, heldFor = null, ambient = false, connected = Connected()) }
         refreshHello()
         syncSettings()
+        LiveMessages.startIfWanted(app)
     }
 
     /**
@@ -416,6 +418,7 @@ class Bitty(private val app: Application) {
     fun unpair(discard: Boolean = true) {
         pairingJob?.cancel()
         val was = credentials.load()?.url?.toString()
+        LiveMessages.stopForPairing(app)
         credentials.clear()
         forgetPairing(discard)
         if (discard) {
@@ -551,7 +554,7 @@ class Bitty(private val app: Application) {
             is Pushed.Message -> scope.launch { message(pushed.title, pushed.text) }
             is Pushed.Item -> {
                 // with its page off, none of OpenChamber's items reach the user here
-                if (Pages.chamberOn(state.value.pages)) {
+                if (Pages.chamberOn(state.value.pages) && LiveMessages.firstItem(app, pushed.ref)) {
                     Alerts.buzz(app)
                     // on screen, her face asks for it once the list is fetched; off screen, a notification
                     if (!shown) Alerts.chamber(app, pushed.id, pushed.ref, pushed.title, pushed.text)
@@ -964,6 +967,29 @@ class Bitty(private val app: Application) {
             // with its page off, none of OpenChamber's items reach the user here
             val on = Pages.chamberOn(state.value.pages)
             Alerts.clearChamber(app, keep = if (on) chamber.waiting.value.items.map { it.id } else emptyList())
+        }
+    }
+
+    /** Recover still-pending items on stream reconnect, or old-server polling. */
+    suspend fun backgroundMessagesSync(syncSettingsToo: Boolean) {
+        val home = withContext(Dispatchers.IO) { credentials.load() } ?: return
+        if (syncSettingsToo) syncSettings(offer = false)
+        try {
+            chamber.refresh(home)
+        } catch (e: IOException) {
+            Log.i(TAG, "background board refresh unavailable: ${e.javaClass.simpleName}")
+            return
+        }
+        if (credentials.load() != home) return
+        if (chamber.waiting.value.items.isNotEmpty() && !state.value.connected.agents) refreshHello()
+        val on = Pages.chamberOn(state.value.pages)
+        val items = chamber.waiting.value.items
+        Alerts.clearChamber(app, keep = if (on) items.map { it.id } else emptyList())
+        for (item in items) {
+            if (on && LiveMessages.firstItem(app, item.ref)) {
+                Alerts.buzz(app)
+                if (!shown) Alerts.chamber(app, item.id, item.ref, item.title, item.text)
+            }
         }
     }
 

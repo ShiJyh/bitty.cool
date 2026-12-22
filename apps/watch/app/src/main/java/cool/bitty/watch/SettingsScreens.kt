@@ -3,6 +3,10 @@ package cool.bitty.watch
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -206,30 +210,51 @@ fun PagesSettings(bitty: Bitty, talk: Talk) = SettingsList(stringResource(R.stri
 }
 
 @Composable
-fun ConnectionSettings(bitty: Bitty, talk: Talk, onOpen: (Opened) -> Unit) = SettingsList(stringResource(R.string.ui_connection)) {
-    if (talk.connected.worker) {
-        item { Group(stringResource(R.string.ui_worker)) }
+fun ConnectionSettings(bitty: Bitty, talk: Talk, onOpen: (Opened) -> Unit) {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(LiveMessages.enabled(context)) }
+    val status by LiveMessages.status.collectAsState()
+    SettingsList(stringResource(R.string.ui_connection)) {
+        item { Group(stringResource(R.string.bg_title)) }
         item {
-            Switch(stringResource(R.string.ui_server_hearing), talk.hearOn == WORKER, { bitty.setHearOn(if (it) WORKER else WATCH) },
-                if (talk.hearOn == WORKER) null else stringResource(R.string.ui_watch_hears))
+            Switch(stringResource(R.string.bg_switch), enabled, { on ->
+                enabled = on
+                LiveMessages.setEnabled(context, on)
+            }, stringResource(when (status) {
+                LiveMessages.Status.Off -> R.string.bg_off
+                LiveMessages.Status.Connecting -> R.string.bg_connecting
+                LiveMessages.Status.Live -> R.string.bg_live
+                LiveMessages.Status.Legacy -> R.string.bg_legacy
+                LiveMessages.Status.Offline -> R.string.bg_offline
+                LiveMessages.Status.Unauthorized -> R.string.bg_unauthorized
+            }))
         }
+        item { Hint(stringResource(R.string.bg_hint)) }
+
+        if (talk.connected.worker) {
+            item { Group(stringResource(R.string.ui_worker)) }
+            item {
+                Switch(stringResource(R.string.ui_server_hearing), talk.hearOn == WORKER, { bitty.setHearOn(if (it) WORKER else WATCH) },
+                    if (talk.hearOn == WORKER) null else stringResource(R.string.ui_watch_hears))
+            }
+            item {
+                Switch(stringResource(R.string.ui_server_speaking), talk.speakOn == WORKER, { bitty.setSpeakOn(if (it) WORKER else WATCH) },
+                    if (talk.speakOn == WORKER) null else stringResource(R.string.ui_watch_speaks))
+            }
+        }
+        item { Hint(stringResource(if (talk.connected.worker) R.string.ui_hearing_choice_hint else R.string.ui_watch_hearing_only_hint)) }
+        item { Group(stringResource(R.string.ui_paired_with)) }
         item {
-            Switch(stringResource(R.string.ui_server_speaking), talk.speakOn == WORKER, { bitty.setSpeakOn(if (it) WORKER else WATCH) },
-                if (talk.speakOn == WORKER) null else stringResource(R.string.ui_watch_speaks))
+            FilledTonalButton(
+                onClick = { onOpen(Opened.Unpair) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(talk.home?.removePrefix("https://")?.trimEnd('/').orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                secondaryLabel = { Text(if (talk.outdated) stringResource(R.string.ui_update_app) else stringResource(R.string.ui_forget_pair)) },
+            )
         }
+        item { Group(stringResource(R.string.ui_this_app)) }
+        item { Row(stringResource(R.string.ui_notices), stringResource(R.string.ui_models_libraries)) { onOpen(Opened.Notices) } }
     }
-    item { Hint(stringResource(if (talk.connected.worker) R.string.ui_hearing_choice_hint else R.string.ui_watch_hearing_only_hint)) }
-    item { Group(stringResource(R.string.ui_paired_with)) }
-    item {
-        FilledTonalButton(
-            onClick = { onOpen(Opened.Unpair) },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(talk.home?.removePrefix("https://")?.trimEnd('/').orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            secondaryLabel = { Text(if (talk.outdated) stringResource(R.string.ui_update_app) else stringResource(R.string.ui_forget_pair)) },
-        )
-    }
-    item { Group(stringResource(R.string.ui_this_app)) }
-    item { Row(stringResource(R.string.ui_notices), stringResource(R.string.ui_models_libraries)) { onOpen(Opened.Notices) } }
 }
 
 /** The models and libraries the app ships, with their licences (`assets/notices.txt`). */

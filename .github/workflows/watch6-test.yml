@@ -1,4 +1,4 @@
-name: Watch 6 Mandarin voice APK
+name: Watch 6 direct background APK
 
 on:
   push:
@@ -27,15 +27,15 @@ jobs:
           test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
           test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
       - name: Test and build separately installable Watch 6 Mandarin APK
-        run: ./gradlew --no-daemon testDebugUnitTest lintRelease assembleRelease -PbittyWatch6Cn=true
+        run: ./gradlew --no-daemon testDebugUnitTest lintRelease assembleRelease -PbittyWatch6Bg=true
       - name: Package test APK
         run: |
           mkdir -p "$RUNNER_TEMP/watch6"
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/watch6/bitty-watch6-cn.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/watch6/bitty-watch6-bg.apk"
           cd "$RUNNER_TEMP/watch6"
-          sha256sum bitty-watch6-cn.apk > SHA256SUMS.txt
+          sha256sum bitty-watch6-bg.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: bitty-watch6-cn
+          name: bitty-watch6-bg
           path: ${{ runner.temp }}/watch6/
           if-no-files-found: error

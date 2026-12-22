@@ -63,6 +63,8 @@ import cool.bitty.watch.face.Face
 import cool.bitty.watch.face.FaceView
 import cool.bitty.watch.face.LOW_BATTERY
 import cool.bitty.watch.face.Mood
+import cool.bitty.watch.face.PersonalFace
+import cool.bitty.watch.face.rememberPersonalFace
 import cool.bitty.watch.face.resting
 import cool.bitty.watch.voice.voiceLabel
 import java.time.LocalTime
@@ -220,7 +222,7 @@ fun BittyScreen(
                         HorizontalPager(state = pager, key = { pages.getOrElse(it) { SETTINGS } }) { page ->
                             AnimatedPage(page, pager) {
                                 when (pages.getOrElse(page) { SETTINGS }) {
-                                    FACE -> FacePage(talk, face, if (Pages.AGENTS in pages(talk)) waiting.items.size else 0, onTap = bitty::tap)
+                                    FACE -> FacePage(talk, face, if (Pages.AGENTS in pages(talk)) waiting.items.size else 0, active = pager.currentPage == page, onTap = bitty::tap)
                                     Pages.CHAT -> ChatPage(talk, onTalk, onType = { open(Opened.Typing) })
                                     Pages.AGENTS -> ChamberPage(
                                         waiting,
@@ -258,7 +260,7 @@ private fun pages(talk: Talk): List<String> = listOf(FACE) + Pages.shown(talk.pa
  * with how many wait and that their page is to the right.
  */
 @Composable
-private fun FacePage(talk: Talk, face: Face?, waiting: Int, onTap: () -> Unit) {
+private fun FacePage(talk: Talk, face: Face?, waiting: Int, active: Boolean, onTap: () -> Unit) {
     // quiet: not in an exchange and nothing under her eyes, whatever mood she
     // rests in (idle, or sleepy after a while)
     val asking = waiting > 0 && !talk.busy && talk.approval == null && talk.caption.isEmpty()
@@ -289,16 +291,20 @@ private fun FacePage(talk: Talk, face: Face?, waiting: Int, onTap: () -> Unit) {
             .semantics { contentDescription = description }
             .clickable(interactionSource = null, indication = null, onClickLabel = if (talk.busy) stringResource(R.string.ui_stop) else stringResource(R.string.ui_talk), onClick = onTap),
     ) {
-        face?.let { FaceView(it, mood, Modifier.fillMaxSize(), then = if (asking) null else rest(talk.then)) }
-        if (caption.isNotEmpty()) {
+        val personal = rememberPersonalFace()
+        if (personal != null) PersonalFace(personal, active = active, modifier = Modifier.fillMaxSize())
+        else face?.let { FaceView(it, mood, Modifier.fillMaxSize(), then = if (asking) null else rest(talk.then)) }
+        val displayedCaption = caption.ifEmpty { if (personal != null && talk.busy) doing(mood) else "" }
+        if (displayedCaption.isNotEmpty()) {
             // under the eyes (and the thinking dots), where the round screen is
             // still wide enough for a line
             Text(
-                caption,
+                displayedCaption,
                 Modifier
                     .align(Alignment.TopCenter)
                     .offset(y = maxHeight * 0.79f)
                     .fillMaxWidth(0.6f)
+                    .then(if (personal != null) Modifier.background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(12.dp)).padding(4.dp) else Modifier)
                     // what she hears and says, read out as it changes
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 color = Cream,

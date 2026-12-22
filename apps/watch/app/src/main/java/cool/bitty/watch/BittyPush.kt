@@ -1,10 +1,7 @@
 package cool.bitty.watch
 
 import android.util.Log
-import androidx.core.content.ContextCompat
-import androidx.core.content.edit
 import cool.bitty.watch.server.Push
-import cool.bitty.watch.server.Pushed
 import org.unifiedpush.android.connector.FailedReason
 import org.unifiedpush.android.connector.PushService
 import org.unifiedpush.android.connector.data.PushEndpoint
@@ -19,8 +16,6 @@ import org.unifiedpush.android.connector.data.PushMessage
  * connector keeps this service only a few seconds.
  */
 class BittyPush : PushService() {
-    private val bitty get() = (application as BittyApp).bitty
-
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
         val keys = endpoint.pubKeySet ?: run {
             Log.w(TAG, "an endpoint without keys: the server only sends sealed")
@@ -34,13 +29,7 @@ class BittyPush : PushService() {
     override fun onMessage(message: PushMessage, instance: String) {
         // the server seals everything: one that isn't was meant for keys since dropped
         if (!message.decrypted) return
-        val (id, pushed) = Pushed.parse(message.content.toString(Charsets.UTF_8), System.currentTimeMillis() / 1000) ?: return
-        val prefs = getSharedPreferences(SEEN, MODE_PRIVATE)
-        val kept = prefs.getString(SEEN, null)?.split(",").orEmpty()
-        val seen = Pushed.remember(kept, id) ?: return
-        prefs.edit(commit = true) { putString(SEEN, seen.joinToString(",")) }
-        // Bitty is the main thread's; the connector may call from its own
-        ContextCompat.getMainExecutor(this).execute { bitty.pushed(pushed) }
+        PushDelivery.receive(this, message.content.toString(Charsets.UTF_8))
     }
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) {
@@ -56,6 +45,5 @@ class BittyPush : PushService() {
 
     private companion object {
         const val TAG = "BittyPush"
-        const val SEEN = "pushes_seen"
     }
 }

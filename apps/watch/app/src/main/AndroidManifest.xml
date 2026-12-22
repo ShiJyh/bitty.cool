@@ -69,6 +69,15 @@
                 android:value="Waits for the user's own assistant (Hermes, on their home server) to finish a task they asked for by voice, so the answer can be spoken when it arrives." />
         </service>
 
+        <service
+            android:name=".LiveMessagesService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Optional user-enabled direct connection for agent approvals and messages on watches without a push distributor. No microphone or wake lock." />
+        </service>
+
         <receiver
             android:name=".BootReceiver"
             android:exported="false">

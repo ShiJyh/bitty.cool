@@ -242,12 +242,26 @@ def _connected(app: web.Application) -> dict:
         "home_assistant": app[HOME].set_up,
         "worker": app[WORKER].set_up,
         "mandarin": True,
+        "live_messages": True,
         "listening": DATABASE in app,
         "commands_runner": app[COMMANDS].runner.connected,
     }
 
 
 # -- the watch -------------------------------------------------------------------
+
+
+async def watch_events(request: web.Request) -> web.StreamResponse:
+    """Same messages as Web Push, over a private bearer-authenticated HTTPS stream."""
+    key = _bearer(request)
+    watch = request[WATCH]
+    watches = request.app[WATCHES]
+
+    def authorized() -> bool:
+        found = watches.find(key)
+        return found is not None and found["id"] == watch
+
+    return await request.app[PUSH].live.serve(request, watch, authorized)
 
 
 async def register(request: web.Request) -> web.Response:
@@ -1440,6 +1454,7 @@ def make_app(
     add.add_get("/v1/hello", hello)
     # the watch's
     add.add_post("/v1/push/register", register)
+    add.add_get("/v1/watch/events", watch_events)
     add.add_get("/v1/commands", command_list)
     add.add_post("/v1/commands/run", run_command)
     add.add_post("/v1/commands/approve", approve_command)

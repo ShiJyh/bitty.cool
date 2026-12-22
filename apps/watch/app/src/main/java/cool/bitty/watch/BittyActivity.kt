@@ -162,6 +162,7 @@ class BittyActivity : ComponentActivity() {
         super.onResume()
         bitty.shown = !ambient
         bitty.opened()
+        LiveMessages.startIfWanted(this)
         if (listenWhenShown) {
             listenWhenShown = false
             listen()

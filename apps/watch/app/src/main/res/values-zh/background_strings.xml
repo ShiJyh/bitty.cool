@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="bg_title">后台消息</string>
+    <string name="bg_channel">Bitty 后台消息连接</string>
+    <string name="bg_switch">保持后台连接</string>
+    <string name="bg_off">已关闭</string>
+    <string name="bg_connecting">正在连接…</string>
+    <string name="bg_live">服务器长连接正常</string>
+    <string name="bg_legacy">旧服务器 · 每 2 分钟检查</string>
+    <string name="bg_offline">已断线 · 正在重连</string>
+    <string name="bg_unauthorized">配对失效 · 请重新打开 Bitty</string>
+    <string name="bg_hint">只接收代理消息，不使用麦克风。持续通知显示连接状态；旧服务器每 2 分钟检查待办审批。</string>
+</resources>

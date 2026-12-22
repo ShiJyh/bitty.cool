@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="bg_title">Background messages</string>
+    <string name="bg_channel">Bitty background messages</string>
+    <string name="bg_switch">Keep message connection</string>
+    <string name="bg_off">Off</string>
+    <string name="bg_connecting">Connecting…</string>
+    <string name="bg_live">Direct server connection</string>
+    <string name="bg_legacy">Legacy server: check every 2 minutes</string>
+    <string name="bg_offline">Offline · retrying</string>
+    <string name="bg_unauthorized">Pairing rejected · reopen Bitty</string>
+    <string name="bg_hint">Receives agent messages without the microphone. A quiet notification keeps the connection visible. Older servers check approvals every two minutes.</string>
+</resources>
