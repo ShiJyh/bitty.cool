@@ -214,13 +214,14 @@ fun ConnectionSettings(bitty: Bitty, talk: Talk, onOpen: (Opened) -> Unit) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(LiveMessages.enabled(context)) }
     val status by LiveMessages.status.collectAsState()
+    val pollInterval by LiveMessages.intervalSeconds.collectAsState()
     SettingsList(stringResource(R.string.ui_connection)) {
         item { Group(stringResource(R.string.bg_title)) }
         item {
             Switch(stringResource(R.string.bg_switch), enabled, { on ->
                 enabled = on
                 LiveMessages.setEnabled(context, on)
-            }, stringResource(when (status) {
+            }, if (status == LiveMessages.Status.Live) stringResource(R.string.bg_live, pollInterval) else stringResource(when (status) {
                 LiveMessages.Status.Off -> R.string.bg_off
                 LiveMessages.Status.Connecting -> R.string.bg_connecting
                 LiveMessages.Status.Live -> R.string.bg_live

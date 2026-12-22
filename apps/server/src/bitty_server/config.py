@@ -67,6 +67,8 @@ class Config:
     judge_model: str | None
     judge_key_file: Path | None
     machines_file: Path | None
+    watch_poll_seconds: int = 120
+    watch_poll_seconds_file: Path | None = None
 
     @property
     def connector_token_file(self) -> Path:
@@ -121,4 +123,6 @@ class Config:
             judge_model=_text("BITTY_JUDGE_MODEL"),
             judge_key_file=_path("BITTY_JUDGE_KEY_FILE"),
             machines_file=_path("BITTY_MACHINES_FILE"),
+            watch_poll_seconds=min(3600, max(60, int(os.environ.get("BITTY_WATCH_POLL_SECONDS", "120")))),
+            watch_poll_seconds_file=_path("BITTY_WATCH_POLL_SECONDS_FILE"),
         )

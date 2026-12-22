@@ -234,12 +234,12 @@ class Outgoing:
 
 
 class Push:
-    def __init__(self, key: Key | None, watches: Watches, hosts: list[str] | None = None):
+    def __init__(self, key: Key | None, watches: Watches, hosts: list[str] | None = None, *, poll_seconds: int = 120, poll_seconds_file: Path | None = None):
         self.key = key
         self._watches = watches
         self.hosts = allowed_hosts(hosts or [])
         self.clock = time.time
-        self.live = LiveFeed()
+        self.live = LiveFeed(poll_seconds=poll_seconds, poll_seconds_file=poll_seconds_file)
         # seconds before a retry the service didn't time, times the try
         self.backoff = 2.0
 

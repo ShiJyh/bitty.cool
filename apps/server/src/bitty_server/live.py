@@ -7,7 +7,10 @@ on reconnect, before delivery and at each heartbeat.
 """
 
 import asyncio
+import json
 import secrets
+import time
+from pathlib import Path
 from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from collections.abc import Callable
@@ -16,7 +19,7 @@ from aiohttp import web
 
 
 class LiveFeed:
-    def __init__(self, replay: int = 128, heartbeat: float = 50.0):
+    def __init__(self, replay: int = 128, heartbeat: float = 50.0, poll_seconds: int = 120, poll_seconds_file: Path | None = None):
         self.epoch = secrets.token_hex(8)
         self.sequence = 0
         self.events: deque[tuple[int, bytes]] = deque(maxlen=replay)
@@ -24,6 +27,9 @@ class LiveFeed:
         self.connections: dict[str, int] = {}
         self.floors: OrderedDict[str, int] = OrderedDict()
         self.heartbeat = heartbeat
+        self.poll_seconds = min(3600, max(60, poll_seconds))
+        self.poll_seconds_file = poll_seconds_file
+        self.pollers: OrderedDict[str, float] = OrderedDict()
 
     @property
     def connected(self) -> int:
@@ -50,7 +56,42 @@ class LiveFeed:
             self.sequence += 1
             self.events.append((self.sequence, plain))
             self.changed.notify_all()
-            return self.connected > 0
+            fresh_for = max(360, 3 * self.interval_seconds())
+            return self.connected > 0 or any(time.monotonic() - last <= fresh_for for last in self.pollers.values())
+
+    def interval_seconds(self) -> int:
+        """Server operator may update a private interval file without restart."""
+        if self.poll_seconds_file is not None:
+            try:
+                return min(3600, max(60, int(self.poll_seconds_file.read_text().strip())))
+            except (OSError, ValueError):
+                pass
+        return self.poll_seconds
+
+    def poll(self, watch: str, last_id: str | None) -> dict:
+        """Short, authenticated request; no long-running waiter or connection.
+
+        A cursor belongs to this watch's connection history. First poll/new
+        server epoch asks the agent board to resync, not pre-pair history.
+        """
+        interval = self.interval_seconds()
+        self.pollers[watch] = time.monotonic()
+        self.pollers.move_to_end(watch)
+        if len(self.pollers) > 256:
+            self.pollers.popitem(last=False)
+        cursor, sync = self.start_at(last_id)
+        floor = self.floors.setdefault(watch, self.sequence)
+        self.floors.move_to_end(watch)
+        if len(self.floors) > 256:
+            self.floors.popitem(last=False)
+        if cursor < floor:
+            cursor, sync = self.sequence, True
+        events = [json.loads(data) for seq, data in self.events if seq > cursor]
+        return {"cursor": self.cursor(self.sequence), "sync": sync, "events": events, "interval_seconds": interval}
+
+    def forget(self, watch: str) -> None:
+        self.pollers.pop(watch, None)
+        self.floors.pop(watch, None)
 
     @asynccontextmanager
     async def attach(self, watch: str):

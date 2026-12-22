@@ -243,12 +243,19 @@ def _connected(app: web.Application) -> dict:
         "worker": app[WORKER].set_up,
         "mandarin": True,
         "live_messages": True,
+        "poll_messages": True,
         "listening": DATABASE in app,
         "commands_runner": app[COMMANDS].runner.connected,
     }
 
 
 # -- the watch -------------------------------------------------------------------
+
+
+async def watch_notifications(request: web.Request) -> web.Response:
+    """Return new notifications and the server-chosen polling interval."""
+    result = request.app[PUSH].live.poll(request[WATCH], request.headers.get("Last-Event-ID"))
+    return web.json_response(result, headers={"Cache-Control": "no-store"})
 
 
 async def watch_events(request: web.Request) -> web.StreamResponse:
@@ -1305,6 +1312,8 @@ async def watch_change(request: web.Request) -> web.Response:
     watches, watch = request.app[WATCHES], request.match_info["watch"]
     if body.get("forget") is True:
         done = watches.forget(watch)
+        if done:
+            request.app[PUSH].live.forget(watch)
     elif isinstance(body.get("name"), str):
         done = watches.rename(watch, body["name"])
     else:
@@ -1455,6 +1464,7 @@ def make_app(
     # the watch's
     add.add_post("/v1/push/register", register)
     add.add_get("/v1/watch/events", watch_events)
+    add.add_get("/v1/watch/notifications", watch_notifications)
     add.add_get("/v1/commands", command_list)
     add.add_post("/v1/commands/run", run_command)
     add.add_post("/v1/commands/approve", approve_command)
@@ -1623,7 +1633,7 @@ def assistant_of(config: Config) -> Assistant:
 
 def serve(config: Config) -> None:
     watches = Watches(config.state_dir / "watches.json")
-    push = Push(Key(config.state_dir / "push_key.pem"), watches, config.push_hosts)
+    push = Push(Key(config.state_dir / "push_key.pem"), watches, config.push_hosts, poll_seconds=config.watch_poll_seconds, poll_seconds_file=config.watch_poll_seconds_file)
     settings = Settings(config.state_dir / "settings.json")
     database = _database_pool(config)
     app = make_app(

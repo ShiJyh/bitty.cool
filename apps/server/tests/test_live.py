@@ -1,5 +1,7 @@
 import asyncio
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -50,6 +52,29 @@ class LiveFeedTests(unittest.IsolatedAsyncioTestCase):
             authorized = False
             self.assertEqual(await asyncio.wait_for(response.content.read(), 1), b"")
             self.assertEqual(feed.connected, 0)
+
+    async def test_poll_cursor_and_configurable_interval(self):
+        with TemporaryDirectory() as directory:
+            file = Path(directory) / "interval"
+            feed = LiveFeed(poll_seconds=120, poll_seconds_file=file)
+            await feed.publish(b'{"msg":"before-pairing"}')
+            first = feed.poll("watch", None)
+            self.assertTrue(first["sync"])
+            self.assertEqual(first["interval_seconds"], 120)
+            self.assertEqual(first["events"], [])
+            file.write_text("240")
+            self.assertTrue(await feed.publish(b'{"msg":"new-notification"}'))
+            later = feed.poll("watch", first["cursor"])
+            self.assertEqual(later["interval_seconds"], 240)
+            self.assertEqual(later["events"], [{"msg": "new-notification"}])
+            self.assertFalse(later["sync"])
+            self.assertEqual(feed.poll("watch", later["cursor"])["events"], [])
+            file.write_text("1")
+            self.assertEqual(feed.interval_seconds(), 60)
+            file.write_text("invalid")
+            self.assertEqual(feed.interval_seconds(), 120)
+            feed.forget("watch")
+            self.assertEqual(feed.pollers, {})
 
     async def test_attachment_limit_and_cleanup(self):
         feed = LiveFeed()
